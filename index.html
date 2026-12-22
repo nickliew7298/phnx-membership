@@ -1,0 +1,193 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PHNX Membership — Sign in</title>
+<style>
+  :root {
+    --beige: #E1D5C2;
+    --ink: #2b2420;
+    --muted: #8a7f73;
+    --error: #b3432b;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(160deg, #ffffff 0%, var(--beige) 140%);
+    color: var(--ink);
+    padding: 24px;
+  }
+  .card {
+    width: 100%;
+    max-width: 380px;
+    background: #fff;
+    border-radius: 16px;
+    padding: 32px 28px;
+    box-shadow: 0 10px 30px rgba(43, 36, 32, 0.08);
+  }
+  h1 {
+    font-size: 20px;
+    margin: 0 0 4px;
+    letter-spacing: 0.2px;
+  }
+  p.sub {
+    margin: 0 0 24px;
+    color: var(--muted);
+    font-size: 14px;
+  }
+  label {
+    display: block;
+    font-size: 13px;
+    color: var(--muted);
+    margin-bottom: 6px;
+  }
+  input {
+    width: 100%;
+    padding: 12px 14px;
+    border: 1px solid #e4ddd3;
+    border-radius: 10px;
+    font-size: 16px;
+    margin-bottom: 14px;
+    outline: none;
+  }
+  input:focus { border-color: var(--beige); }
+  button {
+    width: 100%;
+    padding: 13px 14px;
+    border: none;
+    border-radius: 10px;
+    background: var(--ink);
+    color: #fff;
+    font-size: 15px;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .msg { font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .msg.error { color: var(--error); }
+  .msg.ok { color: #2f6b3a; }
+  .hidden { display: none; }
+  .account {
+    font-size: 14px;
+    line-height: 1.6;
+  }
+  .account .row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f0ece5; }
+  .account .row span:first-child { color: var(--muted); }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>PHNX Membership</h1>
+    <p class="sub" id="subtitle">Sign in with your phone number</p>
+
+    <div id="step-phone">
+      <label for="phone">Phone number</label>
+      <input id="phone" type="tel" placeholder="+6738888888" />
+      <button id="btn-send">Send code via WhatsApp</button>
+      <div class="msg" id="phone-msg"></div>
+    </div>
+
+    <div id="step-code" class="hidden">
+      <label for="code">6-digit code</label>
+      <input id="code" type="text" inputmode="numeric" maxlength="6" placeholder="123456" />
+      <button id="btn-verify">Verify &amp; continue</button>
+      <div class="msg" id="code-msg"></div>
+    </div>
+
+    <div id="step-done" class="hidden">
+      <div class="account" id="account-view"></div>
+    </div>
+  </div>
+
+<script>
+  const phoneInput = document.getElementById('phone');
+  const codeInput = document.getElementById('code');
+  const stepPhone = document.getElementById('step-phone');
+  const stepCode = document.getElementById('step-code');
+  const stepDone = document.getElementById('step-done');
+  const subtitle = document.getElementById('subtitle');
+  const phoneMsg = document.getElementById('phone-msg');
+  const codeMsg = document.getElementById('code-msg');
+  const btnSend = document.getElementById('btn-send');
+  const btnVerify = document.getElementById('btn-verify');
+
+  let currentPhone = '';
+
+  async function sendCode() {
+    const phone = phoneInput.value.trim();
+    phoneMsg.textContent = '';
+    phoneMsg.className = 'msg';
+    btnSend.disabled = true;
+    btnSend.textContent = 'Sending…';
+
+    try {
+      const res = await fetch('/api/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      currentPhone = phone;
+      stepPhone.classList.add('hidden');
+      stepCode.classList.remove('hidden');
+      subtitle.textContent = 'Enter the code sent to ' + phone;
+      codeInput.focus();
+    } catch (err) {
+      phoneMsg.textContent = err.message;
+      phoneMsg.className = 'msg error';
+    } finally {
+      btnSend.disabled = false;
+      btnSend.textContent = 'Send code via WhatsApp';
+    }
+  }
+
+  async function verifyCode() {
+    const code = codeInput.value.trim();
+    codeMsg.textContent = '';
+    codeMsg.className = 'msg';
+    btnVerify.disabled = true;
+    btnVerify.textContent = 'Verifying…';
+
+    try {
+      const res = await fetch('/api/verify-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: currentPhone, code }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      stepCode.classList.add('hidden');
+      stepDone.classList.remove('hidden');
+      subtitle.textContent = data.isNewAccount ? 'Account created!' : 'Welcome back!';
+
+      const a = data.account;
+      document.getElementById('account-view').innerHTML = `
+        <div class="row"><span>Phone</span><span>${a.phone}</span></div>
+        <div class="row"><span>Wallet balance</span><span>$${a.walletBalance.toFixed(2)}</span></div>
+        <div class="row"><span>Membership</span><span>${a.membership.status}</span></div>
+      `;
+    } catch (err) {
+      codeMsg.textContent = err.message;
+      codeMsg.className = 'msg error';
+    } finally {
+      btnVerify.disabled = false;
+      btnVerify.textContent = 'Verify & continue';
+    }
+  }
+
+  btnSend.addEventListener('click', sendCode);
+  btnVerify.addEventListener('click', verifyCode);
+  phoneInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendCode(); });
+  codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyCode(); });
+</script>
+</body>
+</html>

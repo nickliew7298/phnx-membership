@@ -1,0 +1,9 @@
+{
+  "name": "phnx-membership",
+  "version": "0.1.0",
+  "private": true,
+  "description": "PHNX account, wallet, and membership backend (Vercel serverless functions).",
+  "dependencies": {
+    "@vercel/kv": "^2.0.0"
+  }
+}
