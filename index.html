@@ -199,11 +199,20 @@
     if (subtitleText !== undefined) subtitle.textContent = subtitleText;
   }
 
+  const MEMBERSHIP_STATUS_LABELS = {
+    none: 'Not a member',
+    active: 'Active',
+    grace: 'Active (grace period)',
+    lapsed: 'Lapsed',
+  };
+
   function renderAccount(account) {
+    const m = account.membership || { status: 'none' };
+    const statusLabel = MEMBERSHIP_STATUS_LABELS[m.status] || m.status;
     el('account-view').innerHTML = `
       <div class="row"><span>Phone</span><span>${account.phone}</span></div>
       <div class="row"><span>Wallet balance</span><span>$${account.walletBalance.toFixed(2)}</span></div>
-      <div class="row"><span>Membership</span><span>${account.membership.status}</span></div>
+      <div class="row"><span>Membership</span><span>${statusLabel}</span></div>
     `;
   }
 

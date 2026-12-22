@@ -164,7 +164,7 @@
       </div>
       <div class="tabs hidden" id="admin-tabs">
         <button class="tab-btn" data-tab="overview">Overview</button>
-        <button class="tab-btn" data-tab="lookup">Look up &amp; top up</button>
+        <button class="tab-btn" data-tab="lookup">Customer accounts</button>
         <button class="tab-btn" data-tab="staff">Staff accounts</button>
       </div>
     </div>
@@ -201,6 +201,13 @@
         <div id="customer-view"></div>
 
         <div style="margin-top:18px;">
+          <h2 style="font-size:13px;">Membership ($11.99/month)</h2>
+          <p class="sub" id="membership-hint"></p>
+          <button class="full" id="btn-confirm-membership">Confirm membership payment</button>
+          <div class="msg" id="membership-msg"></div>
+        </div>
+
+        <div style="margin-top:18px;">
           <label for="topup-amount">Top up amount ($)</label>
           <input id="topup-amount" type="number" min="0" step="0.01" placeholder="20.00" />
           <div id="admin-branch-field" class="hidden">
@@ -210,6 +217,15 @@
           <div class="msg" id="bonus-preview"></div>
           <button class="full" id="btn-topup">Top up wallet</button>
           <div class="msg" id="topup-msg"></div>
+        </div>
+
+        <div style="margin-top:18px;">
+          <label for="deduct-amount">Deduct amount ($) — to correct a mistake</label>
+          <input id="deduct-amount" type="number" min="0" step="0.01" placeholder="5.00" />
+          <label for="deduct-reason">Reason (optional)</label>
+          <input id="deduct-reason" type="text" placeholder="e.g. topped up the wrong customer" />
+          <button class="full secondary" id="btn-deduct">Deduct credit</button>
+          <div class="msg" id="deduct-msg"></div>
         </div>
 
         <div style="margin-top:18px;">
@@ -246,9 +262,8 @@
 <script>
   const el = (id) => document.getElementById(id);
   const BRANCHES = [
-    { id: 'phnx-grill', label: 'PHNX Grill' },
-    { id: 'phoenix-star', label: 'Phoenix Star' },
-    { id: 'gelatiamo', label: 'Gelatiamo' },
+    { id: 'phnx-grill', label: 'PHNXGrill Gadong' },
+    { id: 'phoenix-star', label: 'UBD PHNXStar' },
   ];
   function branchLabel(id) {
     const b = BRANCHES.find((x) => x.id === id);
@@ -276,12 +291,38 @@
   fillBranchSelect(el('topup-branch'));
   fillBranchSelect(el('new-branch'));
 
+  const MEMBERSHIP_STATUS_LABELS = {
+    none: 'Not a member',
+    active: 'Active',
+    grace: 'Active (grace period)',
+    lapsed: 'Lapsed',
+  };
+
   function renderCustomer(account) {
+    const m = account.membership || { status: 'none' };
+    const statusLabel = MEMBERSHIP_STATUS_LABELS[m.status] || m.status;
+
     el('customer-view').innerHTML = `
       <div class="row"><span>Phone</span><span>${account.phone}</span></div>
       <div class="row"><span>Wallet balance</span><span>$${account.walletBalance.toFixed(2)}</span></div>
-      <div class="row"><span>Membership</span><span>${account.membership.status}</span></div>
+      <div class="row"><span>Membership</span><span>${statusLabel}</span></div>
     `;
+
+    const hint = el('membership-hint');
+    const btn = el('btn-confirm-membership');
+    if (m.status === 'active') {
+      hint.textContent = `Paid up — renews ${new Date(m.renewsAt).toLocaleDateString()}. Only confirm again if they're renewing early.`;
+      btn.textContent = 'Confirm renewal payment';
+    } else if (m.status === 'grace') {
+      hint.textContent = `Payment was due ${new Date(m.renewsAt).toLocaleDateString()} — still in the one-week grace period (ends ${new Date(m.graceEndsAt).toLocaleDateString()}).`;
+      btn.textContent = 'Confirm renewal payment';
+    } else if (m.status === 'lapsed') {
+      hint.textContent = `Membership lapsed on ${new Date(m.graceEndsAt).toLocaleDateString()}. Confirming now starts a fresh month, no back-dating.`;
+      btn.textContent = 'Confirm membership payment (rejoin)';
+    } else {
+      hint.textContent = 'Not a member yet.';
+      btn.textContent = 'Confirm membership payment';
+    }
   }
 
   function renderTransactions(transactions) {
@@ -314,6 +355,10 @@
       el('topup-amount').value = '';
       el('bonus-preview').textContent = '';
       el('topup-msg').textContent = '';
+      el('deduct-amount').value = '';
+      el('deduct-reason').value = '';
+      el('deduct-msg').textContent = '';
+      el('membership-msg').textContent = '';
     } catch (err) {
       msg.textContent = err.message;
       msg.className = 'msg error';
@@ -369,6 +414,89 @@
     } finally {
       btn.disabled = false;
       btn.textContent = 'Top up wallet';
+    }
+  }
+
+  async function doDeduct() {
+    const amount = Number(el('deduct-amount').value);
+    const reason = el('deduct-reason').value.trim();
+    const msg = el('deduct-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+
+    if (!Number.isFinite(amount) || amount <= 0) {
+      msg.textContent = 'Enter a deduction amount greater than 0.';
+      msg.className = 'msg error';
+      return;
+    }
+
+    const body = { phone: currentPhone, amount, reason };
+    if (!me.branch) body.branch = el('topup-branch').value;
+
+    const btn = el('btn-deduct');
+    btn.disabled = true;
+    btn.textContent = 'Processing…';
+
+    try {
+      const res = await fetch('/api/wallet/deduct', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      renderCustomer(data.account);
+      msg.textContent = `Done — deducted $${amount.toFixed(2)}.`;
+      msg.className = 'msg ok';
+      el('deduct-amount').value = '';
+      el('deduct-reason').value = '';
+
+      const lookupRes = await fetch('/api/wallet/lookup?phone=' + encodeURIComponent(currentPhone));
+      const lookupData = await lookupRes.json();
+      if (lookupRes.ok) renderTransactions(lookupData.transactions);
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'msg error';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Deduct credit';
+    }
+  }
+
+  async function doConfirmMembership() {
+    const msg = el('membership-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+
+    const body = { phone: currentPhone };
+    if (!me.branch) body.branch = el('topup-branch').value;
+
+    const btn = el('btn-confirm-membership');
+    btn.disabled = true;
+    const originalLabel = btn.textContent;
+    btn.textContent = 'Processing…';
+
+    try {
+      const res = await fetch('/api/wallet/confirm-membership', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      renderCustomer(data.account);
+      msg.textContent = data.wasNewMember
+        ? 'Done — membership started, renews in one month.'
+        : 'Done — membership renewed for another month.';
+      msg.className = 'msg ok';
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'msg error';
+      btn.textContent = originalLabel;
+    } finally {
+      btn.disabled = false;
     }
   }
 
@@ -452,6 +580,12 @@
       text = `Staff account deactivated: ${e.username} — by ${e.by}`;
     } else if (e.type === 'staff_reactivated') {
       text = `Staff account reactivated: ${e.username} — by ${e.by}`;
+    } else if (e.type === 'deduct') {
+      const reason = e.reason ? ` (${e.reason})` : '';
+      text = `$${e.amount.toFixed(2)} deducted${reason} — ${e.phone} · ${branchLabel(e.branch)} · by ${e.staffId}`;
+    } else if (e.type === 'membership_confirmed') {
+      const kind = e.wasNewMember ? 'New membership' : 'Membership renewed';
+      text = `${kind} — ${e.phone} · ${branchLabel(e.branch)} · by ${e.staffId}`;
     }
     return { when, text };
   }
@@ -572,6 +706,8 @@
   el('btn-logout').addEventListener('click', doLogout);
   el('btn-lookup').addEventListener('click', doLookup);
   el('btn-topup').addEventListener('click', doTopup);
+  el('btn-deduct').addEventListener('click', doDeduct);
+  el('btn-confirm-membership').addEventListener('click', doConfirmMembership);
   el('btn-add-staff').addEventListener('click', addStaff);
   el('login-pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
   el('lookup-phone').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLookup(); });

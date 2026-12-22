@@ -77,6 +77,8 @@ const setStaffActive = staff("set-staff-active");
 const overview = staff("overview");
 const walletLookup = wallet("lookup");
 const walletTopup = wallet("topup");
+const walletDeduct = wallet("deduct");
+const confirmMembership = wallet("confirm-membership");
 
 let lastSentText = null;
 const originalLog = console.log;
@@ -269,6 +271,80 @@ async function main() {
     const { req, res } = amy.mockReqRes(undefined, { method: "GET" });
     await overview(req, res);
     if (res.statusCode !== 403) throw new Error("Expected overview to be admin-only");
+  }
+
+  console.log("\n--- 16b. amy deducts $20 to correct a mistaken top-up ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone, amount: 20, reason: "topped up the wrong customer" });
+    await walletDeduct(req, res);
+    console.log("Response:", res.statusCode, res._json);
+    if (res.statusCode !== 200) throw new Error("Expected deduction to succeed");
+    if (res._json.account.walletBalance !== 35) {
+      throw new Error(`Expected balance 35 after deducting 20 from 55, got ${res._json.account.walletBalance}`);
+    }
+    if (res._json.transactions[0].amount !== -20 || res._json.transactions[0].staffId !== "amy") {
+      throw new Error("Expected a -20 transaction tagged with amy's username");
+    }
+  }
+
+  console.log("\n--- 16c. deducting more than the balance is refused ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone, amount: 1000 });
+    await walletDeduct(req, res);
+    if (res.statusCode !== 400) throw new Error("Expected an over-balance deduction to be refused");
+    if (res._json.account) throw new Error("Expected the refused deduction to leave the balance untouched");
+  }
+
+  console.log("\n--- 16d. deduction for an unknown phone number is refused ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone: "+6739999999", amount: 5 });
+    await walletDeduct(req, res);
+    if (res.statusCode !== 404) throw new Error("Expected deduction for an unknown customer to be refused");
+  }
+
+  console.log("\n--- 16e. amy confirms a new membership payment ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone });
+    await confirmMembership(req, res);
+    console.log("Response:", res.statusCode, res._json);
+    if (res.statusCode !== 200) throw new Error("Expected membership confirmation to succeed");
+    if (res._json.wasNewMember !== true) throw new Error("Expected this to be flagged as a new membership");
+    const m = res._json.account.membership;
+    if (m.status !== "active") throw new Error(`Expected membership status active, got ${m.status}`);
+    if (!m.startedAt || !m.renewsAt) throw new Error("Expected startedAt and renewsAt to be set");
+    const daysUntilRenewal = (new Date(m.renewsAt) - new Date()) / (24 * 60 * 60 * 1000);
+    if (daysUntilRenewal < 27 || daysUntilRenewal > 32) {
+      throw new Error(`Expected renewsAt to be about a month out, got ${daysUntilRenewal} days`);
+    }
+  }
+
+  console.log("\n--- 16f. confirming again right away is treated as an early renewal, not a new member ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone });
+    await confirmMembership(req, res);
+    if (res.statusCode !== 200) throw new Error("Expected renewal confirmation to succeed");
+    if (res._json.wasNewMember !== false) throw new Error("Expected this to NOT be flagged as a new membership");
+  }
+
+  console.log("\n--- 16g. membership confirmation for an unknown phone number is refused ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone: "+6739999999" });
+    await confirmMembership(req, res);
+    if (res.statusCode !== 404) throw new Error("Expected membership confirmation for an unknown customer to be refused");
+  }
+
+  console.log("\n--- 16h. admin overview now counts the active member ---");
+  {
+    const { req, res } = admin.mockReqRes(undefined, { method: "GET" });
+    await overview(req, res);
+    if (res.statusCode !== 200) throw new Error("Expected overview to succeed for an admin");
+    if (res._json.stats.activeMembers !== 1) {
+      throw new Error(`Expected 1 active member, got ${res._json.stats.activeMembers}`);
+    }
+    const types = res._json.recentActivity.map((e) => e.type);
+    if (!types.includes("membership_confirmed")) {
+      throw new Error('Expected recent activity to include a "membership_confirmed" entry');
+    }
   }
 
   console.log("\n--- 17. admin logs out ---");
