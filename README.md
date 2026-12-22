@@ -22,6 +22,8 @@ Customer login has two paths — a WhatsApp code (first time, or if a PIN is for
   - **Overview** (admin only) — stat tiles (total customers, total wallet balance across every customer, active members, active/total staff), a today-by-branch table, and a recent system-wide activity feed
   - **Look up & top up** (everyone) — look up a customer and process a top-up; this is the only thing a branch-scoped staff member sees
   - **Staff accounts** (admin only) — add/deactivate/reactivate staff accounts
+
+  Every page in this folder (`index.html`, `admin-setup.html`, `staff.html`) is now restyled to match phnxgrill.com's actual visual identity rather than a generic look: the same two fonts (League Spartan for headings/numbers, Montserrat for body/labels), the same cream/beige colour tokens, the real `phnxgrill` wordmark at the top of each page (embedded directly in the HTML as image data, so there's no separate logo file to keep track of or forget to upload), pill-shaped buttons, and soft elevated card shadows.
 - `api/staff/[action].js` — one function handling every `/api/staff/...` URL (login, logout, check-session, bootstrap-admin, create-staff, list-staff, set-staff-active, **overview**); the actual logic for each lives in `lib/staffHandlers/`
 - `api/wallet/[action].js` — same idea for `/api/wallet/lookup` and `/api/wallet/topup`; logic lives in `lib/walletHandlers/`
 
