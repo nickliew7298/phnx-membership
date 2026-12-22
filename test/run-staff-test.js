@@ -74,6 +74,7 @@ const staffLogout = staff("logout");
 const createStaff = staff("create-staff");
 const listStaff = staff("list-staff");
 const setStaffActive = staff("set-staff-active");
+const overview = staff("overview");
 const walletLookup = wallet("lookup");
 const walletTopup = wallet("topup");
 
@@ -241,14 +242,43 @@ async function main() {
     if (res.statusCode !== 200) throw new Error("Expected amy's login to succeed again after reactivation");
   }
 
-  console.log("\n--- 15. admin logs out ---");
+  console.log("\n--- 15. admin overview reflects customers, wallet totals, staff and today's branch activity ---");
+  {
+    const { req, res } = admin.mockReqRes(undefined, { method: "GET" });
+    await overview(req, res);
+    console.log("Response:", res.statusCode, res._json);
+    if (res.statusCode !== 200) throw new Error("Expected overview to succeed for an admin");
+    const { stats, perBranchToday, recentActivity } = res._json;
+    if (stats.totalCustomers !== 1) throw new Error(`Expected 1 customer, got ${stats.totalCustomers}`);
+    if (stats.totalWalletBalance !== 55) throw new Error(`Expected total wallet balance 55, got ${stats.totalWalletBalance}`);
+    if (stats.totalStaff !== 2 || stats.activeStaff !== 2) {
+      throw new Error(`Expected 2 total/active staff (nick + reactivated amy), got ${stats.totalStaff}/${stats.activeStaff}`);
+    }
+    const psToday = perBranchToday["phoenix-star"];
+    if (!psToday || psToday.topups !== 1 || psToday.toppedUp !== 50 || psToday.bonusGiven !== 5) {
+      throw new Error(`Expected phoenix-star today to show 1 top-up of $50 + $5 bonus, got ${JSON.stringify(psToday)}`);
+    }
+    const types = recentActivity.map((e) => e.type);
+    for (const expected of ["new_account", "topup", "staff_created", "staff_deactivated", "staff_reactivated"]) {
+      if (!types.includes(expected)) throw new Error(`Expected recent activity to include a "${expected}" entry`);
+    }
+  }
+
+  console.log("\n--- 16. a non-admin staff member cannot see the overview ---");
+  {
+    const { req, res } = amy.mockReqRes(undefined, { method: "GET" });
+    await overview(req, res);
+    if (res.statusCode !== 403) throw new Error("Expected overview to be admin-only");
+  }
+
+  console.log("\n--- 17. admin logs out ---");
   {
     const { req, res } = admin.mockReqRes(undefined, { method: "POST" });
     await staffLogout(req, res);
     if (res.statusCode !== 200) throw new Error("Expected admin logout to succeed");
   }
 
-  console.log("\n--- 16. unknown action is a clean 404, not a crash ---");
+  console.log("\n--- 18. unknown action is a clean 404, not a crash ---");
   {
     const { req, res } = admin.mockReqRes(undefined, { method: "GET", query: { action: "not-a-real-action" } });
     await staffAction(req, res);

@@ -18,13 +18,16 @@ Customer login has two paths — a WhatsApp code (first time, or if a PIN is for
 
 **Staff / admin (the till side)**
 - `admin-setup.html` — one-time page to create THE admin account (you); works once, then refuses forever
-- `staff.html` — everyday staff/admin login + dashboard: look up a customer, top up their wallet, and (admin only) add/deactivate staff accounts
-- `api/staff/[action].js` — one function handling every `/api/staff/...` URL (login, logout, check-session, bootstrap-admin, create-staff, list-staff, set-staff-active); the actual logic for each lives in `lib/staffHandlers/`
+- `staff.html` — everyday staff/admin login + dashboard, now organised into tabs:
+  - **Overview** (admin only) — stat tiles (total customers, total wallet balance across every customer, active members, active/total staff), a today-by-branch table, and a recent system-wide activity feed
+  - **Look up & top up** (everyone) — look up a customer and process a top-up; this is the only thing a branch-scoped staff member sees
+  - **Staff accounts** (admin only) — add/deactivate/reactivate staff accounts
+- `api/staff/[action].js` — one function handling every `/api/staff/...` URL (login, logout, check-session, bootstrap-admin, create-staff, list-staff, set-staff-active, **overview**); the actual logic for each lives in `lib/staffHandlers/`
 - `api/wallet/[action].js` — same idea for `/api/wallet/lookup` and `/api/wallet/topup`; logic lives in `lib/walletHandlers/`
 
 > **Why one file per group instead of one per action:** Vercel's free Hobby plan caps a deployment at 12 serverless functions total. Each file under `api/` counts as one, so spelling out every staff/wallet action as its own file would have pushed well past that. The `[action].js` files route by the URL's last segment instead (Vercel's standard dynamic-route pattern), so all the same URLs the pages already call still work, just without using up a function slot each. Worth keeping in mind for future additions: put new logic in `lib/`, and add it to the existing `[action].js` dispatcher rather than a new file directly under `api/`.
 
-- `lib/` — shared helpers (storage, WhatsApp sending, PIN hashing, sessions/cookies, bonus tiers, branches, and the staff/wallet handler logic itself under `lib/staffHandlers/` and `lib/walletHandlers/`)
+- `lib/` — shared helpers (storage, WhatsApp sending, PIN hashing, sessions/cookies, bonus tiers, branches, a system-wide activity log, a customer index, and the staff/wallet handler logic itself under `lib/staffHandlers/` and `lib/walletHandlers/`)
 - `test/` — only used for testing before deployment; not needed once this is live on Vercel
 
 ## Getting this live (same pattern as the PHNX Grill ordering site)
@@ -79,6 +82,21 @@ Bigger top-ups get a bigger bonus, set in tiers (adjustable any time by editing 
 | $100+ | +15% |
 
 A top-up is logged as two transactions (the base amount and the bonus, per the data model), tagged with whichever branch the staff member is scoped to — or, for the admin account (which isn't tied to one branch), whichever branch they pick at the time.
+
+## The admin Overview tab
+
+Signing in as the admin now opens on an **Overview** tab instead of straight to customer lookup — a single screen meant to answer "what do I need to know about the whole system right now":
+
+- **Total customers** — every phone number that's ever signed in
+- **Wallet balance (all customers)** — the total cash sitting in every customer's wallet, system-wide
+- **Active members** — will read 0 until step 5 (the membership subscribe/pay flow) is built; the number will start moving on its own once that ships, no code changes needed here
+- **Active staff** — active accounts out of the total ever created
+- **Today by branch** — top-ups, amount credited, and bonus given per branch, for the current day in Brunei time
+- **Recent activity** — a plain-language feed of what's happened lately across every branch: top-ups, new sign-ups, and staff accounts being created, deactivated, or reactivated
+
+Two things worth knowing about how this is built, in case the shop ever gets a lot bigger:
+- The wallet-balance total adds up every customer's record on each request. Fine at the scale of one shop's customer base; if that list ever grows into the thousands, this is the first thing to swap for a running total.
+- "Today by branch" and "Recent activity" both read from a capped recent-activity log (the last 500 events), not the full history forever — it's a quick glance, not a historical reporting tool.
 
 ## Testing it
 

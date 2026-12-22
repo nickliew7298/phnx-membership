@@ -13,7 +13,7 @@
     background: linear-gradient(160deg, #ffffff 0%, var(--beige) 140%);
     color: var(--ink); padding: 24px; display: flex; justify-content: center;
   }
-  .wrap { width: 100%; max-width: 480px; }
+  .wrap { width: 100%; max-width: 560px; }
   .card { width: 100%; background: #fff; border-radius: 16px; padding: 28px 26px; box-shadow: 0 10px 30px rgba(43, 36, 32, 0.08); margin-bottom: 18px; }
   h1 { font-size: 20px; margin: 0 0 4px; }
   h2 { font-size: 15px; margin: 0 0 14px; }
@@ -32,7 +32,7 @@
   .hidden { display: none; }
   .row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #f0ece5; font-size: 14px; }
   .row span:first-child { color: var(--muted); }
-  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px; }
   .topbar .who { font-size: 13px; color: var(--muted); }
   .txn { font-size: 13px; padding: 6px 0; border-bottom: 1px solid #f5f1ea; display: flex; justify-content: space-between; gap: 10px; }
   .txn .amt.credit { color: var(--ok); }
@@ -40,6 +40,28 @@
   .staffrow .meta { color: var(--muted); }
   .pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #f0ece5; color: var(--muted); margin-left: 6px; }
   .pill.inactive { background: #fbe6e1; color: var(--error); }
+
+  /* Tabs (admin only) */
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; }
+  .tab-btn { padding: 8px 14px; border-radius: 999px; border: 1px solid #e4ddd3; background: #fff; color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; margin: 0; }
+  .tab-btn.active { background: var(--ink); color: #fff; border-color: var(--ink); }
+
+  /* Overview stat tiles */
+  .tile-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 12px; margin-bottom: 20px; }
+  @media (min-width: 440px) { .tile-grid { grid-template-columns: repeat(4, 1fr); } }
+  .tile { background: #faf7f2; border-radius: 12px; padding: 14px 14px; min-width: 0; }
+  .tile .num { font-size: 21px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.15; overflow-wrap: break-word; }
+  .tile .label { font-size: 11.5px; color: var(--muted); margin-top: 3px; }
+
+  .section-title { font-size: 13px; margin: 0 0 10px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; }
+  .scrollx { overflow-x: auto; }
+  table.branch-table { width: 100%; border-collapse: collapse; font-size: 13px; font-variant-numeric: tabular-nums; }
+  table.branch-table th, table.branch-table td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #f0ece5; white-space: nowrap; }
+  table.branch-table th { color: var(--muted); font-weight: 600; font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.02em; }
+
+  .activity-row { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid #f5f1ea; font-size: 13px; flex-wrap: wrap; }
+  .activity-row .text { flex: 1 1 220px; min-width: 0; }
+  .activity-row .when { color: var(--muted); font-size: 11.5px; white-space: nowrap; }
 </style>
 </head>
 <body>
@@ -57,58 +79,89 @@
   </div>
 
   <div id="dashboard" class="hidden">
+
     <div class="card">
       <div class="topbar">
         <div class="who" id="who"></div>
         <button class="secondary small" id="btn-logout">Log out</button>
       </div>
-
-      <h2>Look up a customer</h2>
-      <label for="lookup-phone">Phone number</label>
-      <input id="lookup-phone" type="tel" placeholder="+6738888888" />
-      <button id="btn-lookup">Look up</button>
-      <div class="msg" id="lookup-msg"></div>
+      <div class="tabs hidden" id="admin-tabs">
+        <button class="tab-btn" data-tab="overview">Overview</button>
+        <button class="tab-btn" data-tab="lookup">Look up &amp; top up</button>
+        <button class="tab-btn" data-tab="staff">Staff accounts</button>
+      </div>
     </div>
 
-    <div class="card hidden" id="card-customer">
-      <h2>Customer</h2>
-      <div id="customer-view"></div>
-
-      <div style="margin-top:18px;">
-        <label for="topup-amount">Top up amount ($)</label>
-        <input id="topup-amount" type="number" min="0" step="0.01" placeholder="20.00" />
-        <div id="admin-branch-field" class="hidden">
-          <label for="topup-branch">Branch</label>
-          <select id="topup-branch"></select>
+    <div id="tab-overview" class="hidden">
+      <div class="card">
+        <h2>System overview</h2>
+        <div class="tile-grid" id="stat-tiles"></div>
+        <div class="section-title">Today by branch</div>
+        <div class="scrollx">
+          <table class="branch-table">
+            <thead><tr><th>Branch</th><th>Top-ups</th><th>Credited</th><th>Bonus</th></tr></thead>
+            <tbody id="branch-today-body"></tbody>
+          </table>
         </div>
-        <div class="msg" id="bonus-preview"></div>
-        <button class="full" id="btn-topup">Top up wallet</button>
-        <div class="msg" id="topup-msg"></div>
       </div>
-
-      <div style="margin-top:18px;">
-        <h2 style="font-size:14px;">Recent transactions</h2>
-        <div id="txn-list"></div>
+      <div class="card">
+        <h2>Recent activity</h2>
+        <div id="activity-list"></div>
       </div>
     </div>
 
-    <div class="card hidden" id="card-admin">
-      <h2>Staff accounts (admin)</h2>
-      <div id="staff-list"></div>
+    <div id="tab-lookup">
+      <div class="card">
+        <h2>Look up a customer</h2>
+        <label for="lookup-phone">Phone number</label>
+        <input id="lookup-phone" type="tel" placeholder="+6738888888" />
+        <button id="btn-lookup">Look up</button>
+        <div class="msg" id="lookup-msg"></div>
+      </div>
 
-      <div style="margin-top:18px;">
-        <label for="new-username">New staff username</label>
-        <input id="new-username" type="text" />
-        <label for="new-name">Name</label>
-        <input id="new-name" type="text" />
-        <label for="new-pin">PIN (4–6 digits)</label>
-        <input id="new-pin" type="password" inputmode="numeric" maxlength="6" />
-        <label for="new-branch">Branch</label>
-        <select id="new-branch"></select>
-        <button class="full" id="btn-add-staff">Add staff account</button>
-        <div class="msg" id="add-staff-msg"></div>
+      <div class="card hidden" id="card-customer">
+        <h2>Customer</h2>
+        <div id="customer-view"></div>
+
+        <div style="margin-top:18px;">
+          <label for="topup-amount">Top up amount ($)</label>
+          <input id="topup-amount" type="number" min="0" step="0.01" placeholder="20.00" />
+          <div id="admin-branch-field" class="hidden">
+            <label for="topup-branch">Branch</label>
+            <select id="topup-branch"></select>
+          </div>
+          <div class="msg" id="bonus-preview"></div>
+          <button class="full" id="btn-topup">Top up wallet</button>
+          <div class="msg" id="topup-msg"></div>
+        </div>
+
+        <div style="margin-top:18px;">
+          <h2 style="font-size:14px;">Recent transactions</h2>
+          <div id="txn-list"></div>
+        </div>
       </div>
     </div>
+
+    <div id="tab-staff" class="hidden">
+      <div class="card" id="card-admin">
+        <h2>Staff accounts (admin)</h2>
+        <div id="staff-list"></div>
+
+        <div style="margin-top:18px;">
+          <label for="new-username">New staff username</label>
+          <input id="new-username" type="text" />
+          <label for="new-name">Name</label>
+          <input id="new-name" type="text" />
+          <label for="new-pin">PIN (4–6 digits)</label>
+          <input id="new-pin" type="password" inputmode="numeric" maxlength="6" />
+          <label for="new-branch">Branch</label>
+          <select id="new-branch"></select>
+          <button class="full" id="btn-add-staff">Add staff account</button>
+          <div class="msg" id="add-staff-msg"></div>
+        </div>
+      </div>
+    </div>
+
   </div>
 
 </div>
@@ -120,6 +173,10 @@
     { id: 'phoenix-star', label: 'Phoenix Star' },
     { id: 'gelatiamo', label: 'Gelatiamo' },
   ];
+  function branchLabel(id) {
+    const b = BRANCHES.find((x) => x.id === id);
+    return b ? b.label : id;
+  }
   // Mirrors lib/bonusTiers.js — preview only; the server always recomputes
   // the real value, this just avoids a round trip while typing.
   const TIERS = [
@@ -250,7 +307,7 @@
       const toggleBtn = s.role === 'admin' ? '' :
         `<button class="secondary small" data-username="${s.username}" data-active="${s.active !== false}">${s.active === false ? 'Reactivate' : 'Deactivate'}</button>`;
       return `<div class="staffrow">
-        <span>${s.name || s.username} <span class="meta">(${s.username}${s.branch ? ', ' + s.branch : ''})</span>${pill}</span>
+        <span>${s.name || s.username} <span class="meta">(${s.username}${s.branch ? ', ' + branchLabel(s.branch) : ''})</span>${pill}</span>
         ${toggleBtn}
       </div>`;
     }).join('');
@@ -304,15 +361,83 @@
     }
   }
 
+  function describeActivity(e) {
+    const when = new Date(e.at).toLocaleString();
+    let text = e.type;
+    if (e.type === 'topup') {
+      const bonus = e.bonusAmount ? ` (+$${e.bonusAmount.toFixed(2)} bonus)` : '';
+      text = `$${e.amount.toFixed(2)} top-up${bonus} — ${e.phone} · ${branchLabel(e.branch)} · by ${e.staffId}`;
+    } else if (e.type === 'new_account') {
+      text = `New customer signed up — ${e.phone}`;
+    } else if (e.type === 'staff_created') {
+      text = `Staff account created: ${e.username} (${branchLabel(e.branch)}) — by ${e.by}`;
+    } else if (e.type === 'staff_deactivated') {
+      text = `Staff account deactivated: ${e.username} — by ${e.by}`;
+    } else if (e.type === 'staff_reactivated') {
+      text = `Staff account reactivated: ${e.username} — by ${e.by}`;
+    }
+    return { when, text };
+  }
+
+  async function loadOverview() {
+    const res = await fetch('/api/staff/overview');
+    const data = await res.json();
+    if (!res.ok) return;
+
+    const s = data.stats;
+    el('stat-tiles').innerHTML = `
+      <div class="tile"><div class="num">${s.totalCustomers}</div><div class="label">Total customers</div></div>
+      <div class="tile"><div class="num">$${s.totalWalletBalance.toFixed(2)}</div><div class="label">Wallet balance (all customers)</div></div>
+      <div class="tile"><div class="num">${s.activeMembers}</div><div class="label">Active members</div></div>
+      <div class="tile"><div class="num">${s.activeStaff}/${s.totalStaff}</div><div class="label">Active staff</div></div>
+    `;
+
+    el('branch-today-body').innerHTML = data.branches.map((b) => {
+      const row = data.perBranchToday[b.id] || { toppedUp: 0, bonusGiven: 0, topups: 0 };
+      return `<tr><td>${b.label}</td><td>${row.topups}</td><td>$${row.toppedUp.toFixed(2)}</td><td>$${row.bonusGiven.toFixed(2)}</td></tr>`;
+    }).join('');
+
+    if (!data.recentActivity.length) {
+      el('activity-list').innerHTML = '<p class="sub">Nothing yet.</p>';
+    } else {
+      el('activity-list').innerHTML = data.recentActivity.map((e) => {
+        const { when, text } = describeActivity(e);
+        return `<div class="activity-row"><span class="text">${text}</span><span class="when">${when}</span></div>`;
+      }).join('');
+    }
+  }
+
+  function switchTab(name) {
+    ['overview', 'lookup', 'staff'].forEach((t) => {
+      el('tab-' + t).classList.toggle('hidden', t !== name);
+    });
+    document.querySelectorAll('.tab-btn').forEach((b) => {
+      b.classList.toggle('active', b.getAttribute('data-tab') === name);
+    });
+    if (name === 'overview') loadOverview();
+    if (name === 'staff') loadStaffList();
+  }
+  document.querySelectorAll('.tab-btn').forEach((b) => {
+    b.addEventListener('click', () => switchTab(b.getAttribute('data-tab')));
+  });
+
   function enterDashboard(account) {
     me = account;
     el('card-login').classList.add('hidden');
     el('dashboard').classList.remove('hidden');
-    el('who').textContent = `${account.name || account.username} · ${account.role}${account.branch ? ' · ' + account.branch : ''}`;
-    if (!account.branch) el('admin-branch-field').classList.remove('hidden');
+    el('who').textContent = `${account.name || account.username} · ${account.role}${account.branch ? ' · ' + branchLabel(account.branch) : ''}`;
+    // Only an admin (no fixed branch) needs to pick one per top-up; a
+    // branch-scoped staff member's own branch is used automatically, so
+    // this must be explicitly hidden again for them — not just shown once
+    // and left on from a previous admin session on the same page.
+    el('admin-branch-field').classList.toggle('hidden', !!account.branch);
+
     if (account.role === 'admin') {
-      el('card-admin').classList.remove('hidden');
-      loadStaffList();
+      el('admin-tabs').classList.remove('hidden');
+      switchTab('overview');
+    } else {
+      el('admin-tabs').classList.add('hidden');
+      switchTab('lookup');
     }
   }
 
@@ -349,7 +474,7 @@
     me = null;
     el('dashboard').classList.add('hidden');
     el('card-customer').classList.add('hidden');
-    el('card-admin').classList.add('hidden');
+    el('admin-tabs').classList.add('hidden');
     el('login-username').value = '';
     el('login-pin').value = '';
     el('card-login').classList.remove('hidden');

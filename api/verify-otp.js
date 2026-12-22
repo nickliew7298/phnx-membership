@@ -8,6 +8,8 @@
 const { getKv } = require("../lib/kv");
 const { newAccount, publicAccount } = require("../lib/account");
 const { createSession, setSessionCookie } = require("../lib/session");
+const { addToAccountIndex } = require("../lib/accountIndex");
+const { logActivity } = require("../lib/activityLog");
 
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "*";
 const MAX_ATTEMPTS = 5;
@@ -70,6 +72,8 @@ module.exports = async function handler(req, res) {
   if (!account) {
     account = newAccount(phone);
     await kv.set(accountKey, account);
+    await addToAccountIndex(phone);
+    await logActivity({ type: "new_account", phone });
     isNewAccount = true;
   }
 

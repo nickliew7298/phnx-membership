@@ -15,6 +15,7 @@ const listStaff = require("../../lib/staffHandlers/list-staff");
 const login = require("../../lib/staffHandlers/login");
 const logout = require("../../lib/staffHandlers/logout");
 const setStaffActive = require("../../lib/staffHandlers/set-staff-active");
+const overview = require("../../lib/staffHandlers/overview");
 
 const handlers = {
   "bootstrap-admin": bootstrapAdmin,
@@ -24,6 +25,7 @@ const handlers = {
   "login": login,
   "logout": logout,
   "set-staff-active": setStaffActive,
+  "overview": overview,
 };
 
 module.exports = async function handler(req, res) {
