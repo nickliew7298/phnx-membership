@@ -1,10 +1,13 @@
 // api/verify-otp.js
 // POST { phone: "+6738888888", code: "123456" }
-// Checks the code against what send-otp stored. On a correct code, creates
-// the account record (per the step-2 schema) if one doesn't exist yet, and
-// returns it — this is the account-creation moment, not a separate step.
+// Checks the code against what send-otp/login-start stored. On a correct
+// code, creates the account record if one doesn't exist yet, starts a
+// stay-logged-in session (cookie), and tells the front end whether this
+// account still needs to set a PIN.
 
 const { getKv } = require("../lib/kv");
+const { newAccount, publicAccount } = require("../lib/account");
+const { createSession, setSessionCookie } = require("../lib/session");
 
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "*";
 const MAX_ATTEMPTS = 5;
@@ -14,25 +17,6 @@ function normalizePhone(raw) {
   if (!digits.startsWith("+")) return null;
   if (digits.length < 8 || digits.length > 16) return null;
   return digits;
-}
-
-function newAccount(phone) {
-  return {
-    phone,
-    name: "",
-    createdAt: new Date().toISOString(),
-    walletBalance: 0,
-    membership: {
-      status: "none", // none | active | grace | lapsed
-      plan: "phnx-sip-club",
-      fee: 11.99,
-      startedAt: null,
-      renewsAt: null,
-      graceEndsAt: null,
-    },
-    gelatoCupsThisWeek: 0,
-    weekResetsAt: null,
-  };
 }
 
 module.exports = async function handler(req, res) {
@@ -89,5 +73,10 @@ module.exports = async function handler(req, res) {
     isNewAccount = true;
   }
 
-  return res.status(200).json({ ok: true, isNewAccount, account });
+  // A correct WhatsApp code proves phone ownership either way, so this is
+  // also the moment we start a "stay logged in" session on this device.
+  const token = await createSession(phone);
+  setSessionCookie(res, token);
+
+  return res.status(200).json({ ok: true, isNewAccount, account: publicAccount(account) });
 };

@@ -1,12 +1,10 @@
 // api/send-otp.js
 // POST { phone: "+6738888888" }
-// Generates a 6-digit code, stores it in KV for 5 minutes, and sends it to
-// the customer over WhatsApp.
+// Always sends a fresh code, regardless of PIN status — this is also the
+// endpoint the "forgot PIN / use WhatsApp code instead" link calls.
 
-const { getKv } = require("../lib/kv");
-const { sendWhatsAppText } = require("../lib/whatsapp");
+const { sendOtpFor } = require("../lib/otp");
 
-const OTP_TTL_MS = 5 * 60 * 1000; // 5 minutes
 const ALLOWED_ORIGIN = process.env.ALLOWED_ORIGIN || "*";
 
 function normalizePhone(raw) {
@@ -14,10 +12,6 @@ function normalizePhone(raw) {
   if (!digits.startsWith("+")) return null;
   if (digits.length < 8 || digits.length > 16) return null;
   return digits;
-}
-
-function generateOtp() {
-  return String(Math.floor(100000 + Math.random() * 900000));
 }
 
 module.exports = async function handler(req, res) {
@@ -35,13 +29,8 @@ module.exports = async function handler(req, res) {
     });
   }
 
-  const kv = await getKv();
-  const code = generateOtp();
-
-  await kv.set(`otp:${phone}`, { code, expiresAt: Date.now() + OTP_TTL_MS, attempts: 0 });
-
   try {
-    await sendWhatsAppText(phone, `Your PHNX verification code is ${code}. It expires in 5 minutes.`);
+    await sendOtpFor(phone);
   } catch (err) {
     console.error("[send-otp] WhatsApp send failed:", err.message);
     return res.status(502).json({ error: "Could not send the code over WhatsApp. Please try again shortly." });

@@ -69,6 +69,23 @@
     cursor: pointer;
   }
   button:disabled { opacity: 0.5; cursor: default; }
+  button.secondary {
+    background: transparent;
+    color: var(--ink);
+    border: 1px solid #e4ddd3;
+    margin-top: 8px;
+  }
+  .link-btn {
+    background: none;
+    border: none;
+    color: var(--muted);
+    font-size: 13px;
+    text-decoration: underline;
+    width: auto;
+    padding: 0;
+    margin-top: 10px;
+    cursor: pointer;
+  }
   .msg { font-size: 13px; margin-top: 12px; min-height: 18px; }
   .msg.error { color: var(--error); }
   .msg.ok { color: #2f6b3a; }
@@ -79,6 +96,7 @@
   }
   .account .row { display: flex; justify-content: space-between; padding: 6px 0; border-bottom: 1px solid #f0ece5; }
   .account .row span:first-child { color: var(--muted); }
+  .checking { font-size: 14px; color: var(--muted); text-align: center; padding: 12px 0; }
 </style>
 </head>
 <body>
@@ -86,11 +104,23 @@
     <h1>PHNX Membership</h1>
     <p class="sub" id="subtitle">Sign in with your phone number</p>
 
-    <div id="step-phone">
+    <div id="step-checking">
+      <p class="checking">Checking for a saved sign-in…</p>
+    </div>
+
+    <div id="step-phone" class="hidden">
       <label for="phone">Phone number</label>
       <input id="phone" type="tel" placeholder="+6738888888" />
-      <button id="btn-send">Send code via WhatsApp</button>
+      <button id="btn-continue">Continue</button>
       <div class="msg" id="phone-msg"></div>
+    </div>
+
+    <div id="step-pin" class="hidden">
+      <label for="pin-login">Enter your 4–6 digit PIN</label>
+      <input id="pin-login" type="password" inputmode="numeric" maxlength="6" placeholder="••••" />
+      <button id="btn-pin-login">Log in</button>
+      <button type="button" class="link-btn" id="btn-use-code">Use WhatsApp code instead</button>
+      <div class="msg" id="pin-msg"></div>
     </div>
 
     <div id="step-code" class="hidden">
@@ -100,34 +130,73 @@
       <div class="msg" id="code-msg"></div>
     </div>
 
+    <div id="step-setpin" class="hidden">
+      <p class="sub" style="margin-bottom:16px;">Set a PIN so you can log in faster next time, without waiting for a WhatsApp code.</p>
+      <label for="pin-new">Choose a 4–6 digit PIN</label>
+      <input id="pin-new" type="password" inputmode="numeric" maxlength="6" placeholder="••••" />
+      <button id="btn-set-pin">Save PIN</button>
+      <button type="button" class="secondary" id="btn-skip-pin">Skip for now</button>
+      <div class="msg" id="setpin-msg"></div>
+    </div>
+
     <div id="step-done" class="hidden">
       <div class="account" id="account-view"></div>
+      <button type="button" class="secondary" id="btn-logout">Log out of this device</button>
     </div>
   </div>
 
 <script>
-  const phoneInput = document.getElementById('phone');
-  const codeInput = document.getElementById('code');
-  const stepPhone = document.getElementById('step-phone');
-  const stepCode = document.getElementById('step-code');
-  const stepDone = document.getElementById('step-done');
-  const subtitle = document.getElementById('subtitle');
-  const phoneMsg = document.getElementById('phone-msg');
-  const codeMsg = document.getElementById('code-msg');
-  const btnSend = document.getElementById('btn-send');
-  const btnVerify = document.getElementById('btn-verify');
+  const el = (id) => document.getElementById(id);
+  const steps = {
+    checking: el('step-checking'),
+    phone: el('step-phone'),
+    pin: el('step-pin'),
+    code: el('step-code'),
+    setpin: el('step-setpin'),
+    done: el('step-done'),
+  };
+  const subtitle = el('subtitle');
+
+  function showStep(name, subtitleText) {
+    Object.values(steps).forEach((s) => s.classList.add('hidden'));
+    steps[name].classList.remove('hidden');
+    if (subtitleText !== undefined) subtitle.textContent = subtitleText;
+  }
+
+  function renderAccount(account) {
+    el('account-view').innerHTML = `
+      <div class="row"><span>Phone</span><span>${account.phone}</span></div>
+      <div class="row"><span>Wallet balance</span><span>$${account.walletBalance.toFixed(2)}</span></div>
+      <div class="row"><span>Membership</span><span>${account.membership.status}</span></div>
+    `;
+  }
 
   let currentPhone = '';
 
-  async function sendCode() {
-    const phone = phoneInput.value.trim();
-    phoneMsg.textContent = '';
-    phoneMsg.className = 'msg';
-    btnSend.disabled = true;
-    btnSend.textContent = 'Sending…';
+  async function checkSession() {
+    try {
+      const res = await fetch('/api/check-session');
+      if (!res.ok) throw new Error('not signed in');
+      const data = await res.json();
+      currentPhone = data.account.phone;
+      renderAccount(data.account);
+      showStep('done', 'Welcome back!');
+    } catch (err) {
+      showStep('phone', 'Sign in with your phone number');
+    }
+  }
+
+  async function startLogin() {
+    const phone = el('phone').value.trim();
+    const msg = el('phone-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+    const btn = el('btn-continue');
+    btn.disabled = true;
+    btn.textContent = 'Checking…';
 
     try {
-      const res = await fetch('/api/send-otp', {
+      const res = await fetch('/api/login-start', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ phone }),
@@ -136,25 +205,79 @@
       if (!res.ok) throw new Error(data.error || 'Something went wrong');
 
       currentPhone = phone;
-      stepPhone.classList.add('hidden');
-      stepCode.classList.remove('hidden');
-      subtitle.textContent = 'Enter the code sent to ' + phone;
-      codeInput.focus();
+      if (data.mode === 'pin') {
+        showStep('pin', 'Enter your PIN for ' + phone);
+        el('pin-login').focus();
+      } else {
+        showStep('code', 'Enter the code sent to ' + phone);
+        el('code').focus();
+      }
     } catch (err) {
-      phoneMsg.textContent = err.message;
-      phoneMsg.className = 'msg error';
+      msg.textContent = err.message;
+      msg.className = 'msg error';
     } finally {
-      btnSend.disabled = false;
-      btnSend.textContent = 'Send code via WhatsApp';
+      btn.disabled = false;
+      btn.textContent = 'Continue';
+    }
+  }
+
+  async function loginWithPin() {
+    const pin = el('pin-login').value.trim();
+    const msg = el('pin-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+    const btn = el('btn-pin-login');
+    btn.disabled = true;
+    btn.textContent = 'Logging in…';
+
+    try {
+      const res = await fetch('/api/login-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: currentPhone, pin }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      renderAccount(data.account);
+      showStep('done', 'Welcome back!');
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'msg error';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Log in';
+    }
+  }
+
+  async function useCodeInstead() {
+    const msg = el('pin-msg');
+    msg.textContent = 'Sending a code…';
+    msg.className = 'msg';
+    try {
+      const res = await fetch('/api/send-otp', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ phone: currentPhone }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+      showStep('code', 'Enter the code sent to ' + currentPhone);
+      el('code').focus();
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'msg error';
     }
   }
 
   async function verifyCode() {
-    const code = codeInput.value.trim();
-    codeMsg.textContent = '';
-    codeMsg.className = 'msg';
-    btnVerify.disabled = true;
-    btnVerify.textContent = 'Verifying…';
+    const code = el('code').value.trim();
+    const msg = el('code-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+    const btn = el('btn-verify');
+    btn.disabled = true;
+    btn.textContent = 'Verifying…';
 
     try {
       const res = await fetch('/api/verify-otp', {
@@ -165,29 +288,75 @@
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Something went wrong');
 
-      stepCode.classList.add('hidden');
-      stepDone.classList.remove('hidden');
-      subtitle.textContent = data.isNewAccount ? 'Account created!' : 'Welcome back!';
-
-      const a = data.account;
-      document.getElementById('account-view').innerHTML = `
-        <div class="row"><span>Phone</span><span>${a.phone}</span></div>
-        <div class="row"><span>Wallet balance</span><span>$${a.walletBalance.toFixed(2)}</span></div>
-        <div class="row"><span>Membership</span><span>${a.membership.status}</span></div>
-      `;
+      if (!data.account.hasPin) {
+        showStep('setpin', data.isNewAccount ? 'Account created!' : 'Welcome back!');
+      } else {
+        renderAccount(data.account);
+        showStep('done', data.isNewAccount ? 'Account created!' : 'Welcome back!');
+      }
+      window._lastAccount = data.account;
     } catch (err) {
-      codeMsg.textContent = err.message;
-      codeMsg.className = 'msg error';
+      msg.textContent = err.message;
+      msg.className = 'msg error';
     } finally {
-      btnVerify.disabled = false;
-      btnVerify.textContent = 'Verify & continue';
+      btn.disabled = false;
+      btn.textContent = 'Verify & continue';
     }
   }
 
-  btnSend.addEventListener('click', sendCode);
-  btnVerify.addEventListener('click', verifyCode);
-  phoneInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendCode(); });
-  codeInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyCode(); });
+  async function setPin() {
+    const pin = el('pin-new').value.trim();
+    const msg = el('setpin-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+    const btn = el('btn-set-pin');
+    btn.disabled = true;
+    btn.textContent = 'Saving…';
+
+    try {
+      const res = await fetch('/api/set-pin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      renderAccount(data.account);
+      showStep('done', 'All set!');
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'msg error';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Save PIN';
+    }
+  }
+
+  function skipPin() {
+    renderAccount(window._lastAccount);
+    showStep('done', 'All set!');
+  }
+
+  async function logout() {
+    await fetch('/api/logout', { method: 'POST' });
+    el('phone').value = '';
+    showStep('phone', 'Sign in with your phone number');
+  }
+
+  el('btn-continue').addEventListener('click', startLogin);
+  el('btn-pin-login').addEventListener('click', loginWithPin);
+  el('btn-use-code').addEventListener('click', useCodeInstead);
+  el('btn-verify').addEventListener('click', verifyCode);
+  el('btn-set-pin').addEventListener('click', setPin);
+  el('btn-skip-pin').addEventListener('click', skipPin);
+  el('btn-logout').addEventListener('click', logout);
+  el('phone').addEventListener('keydown', (e) => { if (e.key === 'Enter') startLogin(); });
+  el('pin-login').addEventListener('keydown', (e) => { if (e.key === 'Enter') loginWithPin(); });
+  el('code').addEventListener('keydown', (e) => { if (e.key === 'Enter') verifyCode(); });
+  el('pin-new').addEventListener('keydown', (e) => { if (e.key === 'Enter') setPin(); });
+
+  checkSession();
 </script>
 </body>
 </html>
