@@ -20,16 +20,16 @@ Customer login has two paths — a WhatsApp code (first time, or if a PIN is for
 - `admin-setup.html` — one-time page to create THE admin account (you); works once, then refuses forever
 - `staff.html` — everyday staff/admin login + dashboard, now organised into tabs:
   - **Overview** (admin only) — stat tiles (total customers, total wallet balance across every customer, active members, active/total staff), a today-by-branch table, and a recent system-wide activity feed
-  - **Customer accounts** (everyone) — look up a customer, process a top-up, deduct credit to correct a mistake (e.g. a wrong amount or the wrong customer), or confirm a membership payment; this is the only thing a branch-scoped staff member sees
+  - **Customer accounts** (everyone) — look up a customer, process a top-up, deduct credit to correct a mistake (e.g. a wrong amount or the wrong customer), confirm a membership payment, or redeem the weekly gelato perk; this is the only thing a branch-scoped staff member sees
   - **Staff accounts** (admin only) — add/deactivate/reactivate staff accounts
 
   Every page in this folder (`index.html`, `admin-setup.html`, `staff.html`) is now restyled to match phnxgrill.com's actual visual identity rather than a generic look: the same two fonts (League Spartan for headings/numbers, Montserrat for body/labels), the same cream/beige colour tokens, the real `phnxgrill` wordmark at the top of each page (embedded directly in the HTML as image data, so there's no separate logo file to keep track of or forget to upload), pill-shaped buttons, and soft elevated card shadows.
 - `api/staff/[action].js` — one function handling every `/api/staff/...` URL (login, logout, check-session, bootstrap-admin, create-staff, list-staff, set-staff-active, **overview**); the actual logic for each lives in `lib/staffHandlers/`
-- `api/wallet/[action].js` — same idea for `/api/wallet/lookup`, `/api/wallet/topup`, `/api/wallet/deduct`, and `/api/wallet/confirm-membership`; logic lives in `lib/walletHandlers/`
+- `api/wallet/[action].js` — same idea for `/api/wallet/lookup`, `/api/wallet/topup`, `/api/wallet/deduct`, `/api/wallet/confirm-membership`, and `/api/wallet/redeem-gelato`; logic lives in `lib/walletHandlers/`
 
 > **Why one file per group instead of one per action:** Vercel's free Hobby plan caps a deployment at 12 serverless functions total. Each file under `api/` counts as one, so spelling out every staff/wallet action as its own file would have pushed well past that. The `[action].js` files route by the URL's last segment instead (Vercel's standard dynamic-route pattern), so all the same URLs the pages already call still work, just without using up a function slot each. Worth keeping in mind for future additions: put new logic in `lib/`, and add it to the existing `[action].js` dispatcher rather than a new file directly under `api/`.
 
-- `lib/` — shared helpers (storage, WhatsApp sending, PIN hashing, sessions/cookies, bonus tiers, branches, membership status/renewal math, a system-wide activity log, a customer index, and the staff/wallet handler logic itself under `lib/staffHandlers/` and `lib/walletHandlers/`)
+- `lib/` — shared helpers (storage, WhatsApp sending, PIN hashing, sessions/cookies, bonus tiers, branches, membership status/renewal math, the weekly gelato perk's reset math, a system-wide activity log, a customer index, and the staff/wallet handler logic itself under `lib/staffHandlers/` and `lib/walletHandlers/`)
 - `test/` — only used for testing before deployment; not needed once this is live on Vercel
 
 ## Getting this live (same pattern as the PHNX Grill ordering site)
@@ -104,7 +104,13 @@ Active vs. grace vs. lapsed isn't flipped by a background job — it's worked ou
 
 Membership is a pure perk subscription, separate from wallet credit — confirming a payment never touches the customer's wallet balance, and doesn't show up in their wallet transaction history (it logs separately, in the system-wide activity feed instead, tagged with which staff member confirmed it and which branch).
 
-Still to come on top of this: actually redeeming the weekly free gelato cup at the till, and the automatic WhatsApp renewal reminder (step 7, pending template approval) — see below.
+## Redeeming the weekly gelato perk
+
+Right below Membership on the Customer accounts tab is **Weekly gelato perk** — one small gelato cup, no upsize, once a week, for anyone currently active or in their grace period. Staff hits **Redeem this week's cup** once the customer's actually getting it; it's refused for anyone who isn't currently a member, and it's refused a second time in the same week once it's already been used — both with a plain-language explanation instead of a silent failure.
+
+"This week" resets Monday at midnight, Brunei time — same as everything else date-related in this system, no daylight saving to worry about. Like membership status, it's not flipped by a background job: whether this week's cup has been used is worked out fresh every time the account is looked up, so it's always correct even if a customer hasn't been in for a month.
+
+Still to come: the automatic WhatsApp renewal reminder (step 7, pending template approval) — see below.
 
 ## The admin Overview tab
 
@@ -129,7 +135,7 @@ To test locally before even touching GitHub: run `node test/dev-server.js`, then
 
 ## What's NOT built yet
 
-- Deducting wallet credit for a purchase and redeeming the weekly gelato perk at the till — the rest of the step-6 till tool
+- Deducting wallet credit for an actual food/drink purchase at the till (as opposed to the generic "deduct to correct a mistake" tool, which already exists) — the rest of the step-6 till tool
 - Auto-crediting online top-ups through a payment gateway, so a customer paying through a future app/online flow doesn't need a staff member to key it in — on hold until the gateway itself is set up (expected around January 2027); manual staff top-ups/deductions stay in place permanently for cash handled at the till either way
 - The automatic renewal reminder job — step 7, and it depends on the WhatsApp template mentioned above being approved
 - Face ID / fingerprint login (raised as a future "WeChat Pay style" option) — this would layer on top of the PIN/session system already built, using a web standard (WebAuthn) that works in a browser or PWA, not just a native app; not started yet

@@ -79,6 +79,7 @@ const walletLookup = wallet("lookup");
 const walletTopup = wallet("topup");
 const walletDeduct = wallet("deduct");
 const confirmMembership = wallet("confirm-membership");
+const redeemGelato = wallet("redeem-gelato");
 
 let lastSentText = null;
 const originalLog = console.log;
@@ -302,6 +303,13 @@ async function main() {
     if (res.statusCode !== 404) throw new Error("Expected deduction for an unknown customer to be refused");
   }
 
+  console.log("\n--- 16d2. redeeming the gelato perk before anyone is a member is refused ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone });
+    await redeemGelato(req, res);
+    if (res.statusCode !== 403) throw new Error("Expected gelato redemption to be refused for a non-member");
+  }
+
   console.log("\n--- 16e. amy confirms a new membership payment ---");
   {
     const { req, res } = amy.mockReqRes({ phone });
@@ -345,6 +353,31 @@ async function main() {
     if (!types.includes("membership_confirmed")) {
       throw new Error('Expected recent activity to include a "membership_confirmed" entry');
     }
+  }
+
+  console.log("\n--- 16i. now an active member, amy redeems this week's free gelato cup ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone });
+    await redeemGelato(req, res);
+    console.log("Response:", res.statusCode, res._json);
+    if (res.statusCode !== 200) throw new Error("Expected gelato redemption to succeed for an active member");
+    if (res._json.account.gelatoCupsThisWeek !== 1) {
+      throw new Error(`Expected gelatoCupsThisWeek to be 1, got ${res._json.account.gelatoCupsThisWeek}`);
+    }
+  }
+
+  console.log("\n--- 16j. redeeming a second cup the same week is refused ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone });
+    await redeemGelato(req, res);
+    if (res.statusCode !== 400) throw new Error("Expected a second redemption in the same week to be refused");
+  }
+
+  console.log("\n--- 16k. gelato redemption for an unknown phone number is refused ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone: "+6739999999" });
+    await redeemGelato(req, res);
+    if (res.statusCode !== 404) throw new Error("Expected gelato redemption for an unknown customer to be refused");
   }
 
   console.log("\n--- 17. admin logs out ---");

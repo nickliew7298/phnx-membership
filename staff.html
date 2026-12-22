@@ -208,6 +208,13 @@
         </div>
 
         <div style="margin-top:18px;">
+          <h2 style="font-size:13px;">Weekly gelato perk</h2>
+          <p class="sub" id="gelato-hint"></p>
+          <button class="full secondary" id="btn-redeem-gelato">Redeem this week's cup</button>
+          <div class="msg" id="gelato-msg"></div>
+        </div>
+
+        <div style="margin-top:18px;">
           <label for="topup-amount">Top up amount ($)</label>
           <input id="topup-amount" type="number" min="0" step="0.01" placeholder="20.00" />
           <div id="admin-branch-field" class="hidden">
@@ -323,6 +330,21 @@
       hint.textContent = 'Not a member yet.';
       btn.textContent = 'Confirm membership payment';
     }
+
+    const isMember = m.status === 'active' || m.status === 'grace';
+    const gelatoHint = el('gelato-hint');
+    const gelatoBtn = el('btn-redeem-gelato');
+    const cupsUsed = account.gelatoCupsThisWeek || 0;
+    if (!isMember) {
+      gelatoHint.textContent = 'Only active members get a free small cup each week.';
+      gelatoBtn.disabled = true;
+    } else if (cupsUsed < 1) {
+      gelatoHint.textContent = "This week's free small cup (no upsize) hasn't been redeemed yet.";
+      gelatoBtn.disabled = false;
+    } else {
+      gelatoHint.textContent = `Already redeemed this week — resets ${new Date(account.weekResetsAt).toLocaleDateString()}.`;
+      gelatoBtn.disabled = true;
+    }
   }
 
   function renderTransactions(transactions) {
@@ -359,6 +381,7 @@
       el('deduct-reason').value = '';
       el('deduct-msg').textContent = '';
       el('membership-msg').textContent = '';
+      el('gelato-msg').textContent = '';
     } catch (err) {
       msg.textContent = err.message;
       msg.className = 'msg error';
@@ -500,6 +523,39 @@
     }
   }
 
+  async function doRedeemGelato() {
+    const msg = el('gelato-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+
+    const body = { phone: currentPhone };
+    if (!me.branch) body.branch = el('topup-branch').value;
+
+    const btn = el('btn-redeem-gelato');
+    btn.disabled = true;
+    btn.textContent = 'Processing…';
+
+    try {
+      const res = await fetch('/api/wallet/redeem-gelato', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      btn.textContent = "Redeem this week's cup";
+      renderCustomer(data.account); // sets the button back to disabled since it's now used
+      msg.textContent = 'Done — redeemed one small gelato cup (no upsize).';
+      msg.className = 'msg ok';
+    } catch (err) {
+      btn.textContent = "Redeem this week's cup";
+      btn.disabled = false;
+      msg.textContent = err.message;
+      msg.className = 'msg error';
+    }
+  }
+
   async function loadStaffList() {
     const res = await fetch('/api/staff/list-staff');
     const data = await res.json();
@@ -586,6 +642,8 @@
     } else if (e.type === 'membership_confirmed') {
       const kind = e.wasNewMember ? 'New membership' : 'Membership renewed';
       text = `${kind} — ${e.phone} · ${branchLabel(e.branch)} · by ${e.staffId}`;
+    } else if (e.type === 'gelato_redeemed') {
+      text = `Free gelato cup redeemed — ${e.phone} · ${branchLabel(e.branch)} · by ${e.staffId}`;
     }
     return { when, text };
   }
@@ -708,6 +766,7 @@
   el('btn-topup').addEventListener('click', doTopup);
   el('btn-deduct').addEventListener('click', doDeduct);
   el('btn-confirm-membership').addEventListener('click', doConfirmMembership);
+  el('btn-redeem-gelato').addEventListener('click', doRedeemGelato);
   el('btn-add-staff').addEventListener('click', addStaff);
   el('login-pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
   el('lookup-phone').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLookup(); });
