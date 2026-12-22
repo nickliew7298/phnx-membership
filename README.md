@@ -1,9 +1,12 @@
 # PHNX Membership — Setup Guide (no command line needed)
 
-This covers step 3 of the build plan: account creation + login, as a real clickable page, not just a plan. Login now has two paths — a WhatsApp code (first time, or if a PIN is forgotten) and a fast PIN login for returning customers — plus a "stay logged in" session so most visits need neither.
+This covers step 3 (customer account creation + login) and step 4 (the wallet ledger), plus the staff/admin login side of step 6, as real clickable pages, not just a plan.
+
+Customer login has two paths — a WhatsApp code (first time, or if a PIN is forgotten) and a fast PIN login for returning customers — plus a "stay logged in" session so most visits need neither. Staff and admin have their own completely separate login at `/staff.html`, used to look up a customer and top up their wallet.
 
 ## What's in this folder
 
+**Customer-facing**
 - `index.html` — the sign-in page a customer would see
 - `api/login-start.js` — the first step after entering a phone number; decides whether to ask for a PIN or send a WhatsApp code
 - `api/send-otp.js` — sends a 6-digit code over WhatsApp (also used by the "use code instead" link)
@@ -12,7 +15,17 @@ This covers step 3 of the build plan: account creation + login, as a real clicka
 - `api/login-pin.js` — fast returning-customer login with a PIN (locks out for 15 minutes after 5 wrong tries)
 - `api/check-session.js` — checked automatically when the page loads, so a recognised device skips straight to the account
 - `api/logout.js` — clears the stay-logged-in session on this device
-- `lib/` — shared helpers (storage, WhatsApp sending, PIN hashing, sessions/cookies)
+
+**Staff / admin (the till side)**
+- `admin-setup.html` — one-time page to create THE admin account (you); works once, then refuses forever
+- `staff.html` — everyday staff/admin login + dashboard: look up a customer, top up their wallet, and (admin only) add/deactivate staff accounts
+- `api/staff/bootstrap-admin.js` — powers the one-time admin-setup page
+- `api/staff/login.js`, `check-session.js`, `logout.js` — staff/admin sign-in, same "stay logged in" pattern as customers but a separate cookie, separate 14-day session
+- `api/staff/create-staff.js`, `list-staff.js`, `set-staff-active.js` — admin-only: add a staff account scoped to one branch, list everyone, deactivate/reactivate (this is "remove" — it's reversible and keeps history, rather than deleting the account)
+- `api/wallet/lookup.js` — any signed-in staff/admin: look up a customer's balance, membership status, recent transactions
+- `api/wallet/topup.js` — any signed-in staff/admin: credit a customer's wallet with a tiered bonus (see below), tagged with the branch and which staff member did it
+
+- `lib/` — shared helpers (storage, WhatsApp sending, PIN hashing, sessions/cookies, bonus tiers, branches)
 - `test/` — only used for testing before deployment; not needed once this is live on Vercel
 
 ## Getting this live (same pattern as the PHNX Grill ordering site)
@@ -48,15 +61,35 @@ Vercel retired their own "KV" product in favor of marketplace database providers
 4. Connect it to this project. It adds `KV_REST_API_URL`, `KV_REST_API_TOKEN`, and `KV_REST_API_READ_ONLY_TOKEN` automatically — these are exactly the names the code already looks for, nothing to copy or paste yourself.
 5. If it doesn't redeploy on its own within a minute, go to **Deployments**, find the latest one, and use the "..." menu to **Redeploy** so the new environment variables take effect.
 
+## Setting up your admin account (one-time)
+
+1. In Vercel, add an Environment Variable: `ADMIN_BOOTSTRAP_SECRET` — any password-like string you make up, just for this one-time setup (not used anywhere else).
+2. Visit `your-site.vercel.app/admin-setup.html`, enter that same secret, pick a username and a 4–6 digit PIN, and submit.
+3. That's it — you now have the one admin account. This page checks itself and refuses to run again once an admin exists, so it's safe to leave the URL sitting there.
+4. Sign in at `your-site.vercel.app/staff.html` with that username/PIN. From there, use the "Staff accounts" panel to add one account per employee, each scoped to a branch (PHNX Grill, Phoenix Star, or Gelatiamo) — and to deactivate/reactivate anyone later, no code changes needed.
+
+## How the top-up bonus works
+
+Bigger top-ups get a bigger bonus, set in tiers (adjustable any time by editing `lib/bonusTiers.js`, no other changes needed):
+
+| Top-up amount | Bonus |
+| --- | --- |
+| Under $20 | none |
+| $20–$49.99 | +5% |
+| $50–$99.99 | +10% |
+| $100+ | +15% |
+
+A top-up is logged as two transactions (the base amount and the bonus, per the data model), tagged with whichever branch the staff member is scoped to — or, for the admin account (which isn't tied to one branch), whichever branch they pick at the time.
+
 ## Testing it
 
-Once deployed, your Vercel URL (something like `phnx-membership.vercel.app`) *is* the login page. Enter a phone number, and you'll either get a real WhatsApp message (once the above is set up) or see the code in Vercel's function logs (Project → Logs) if WhatsApp isn't wired up yet.
+Once deployed, your Vercel URL (something like `phnx-membership.vercel.app`) *is* the customer login page, and `/staff.html` is the staff/admin one. Enter a phone number on the main page, and you'll either get a real WhatsApp message (once the above is set up) or see the code in Vercel's function logs (Project → Logs) if WhatsApp isn't wired up yet.
 
-To test locally before even touching GitHub: run `node test/dev-server.js`, then open `http://localhost:3000` in a browser.
+To test locally before even touching GitHub: run `node test/dev-server.js`, then open `http://localhost:3000` (customer) or `http://localhost:3000/staff.html` in a browser. For the admin setup page locally, also set `ADMIN_BOOTSTRAP_SECRET` before starting the server, e.g. `ADMIN_BOOTSTRAP_SECRET=test123 node test/dev-server.js`.
 
 ## What's NOT built yet
 
-- The staff till tool (look up a customer, redeem a perk, confirm a payment) — step 6
-- The actual membership subscribe/pay flow — this step only covers creating the account and logging in, not paying the $11.99
-- The automatic renewal reminder job — step 7, and it depends on the WhatsApp template above being approved
-- Face ID / fingerprint login (raised as a future "WeChat Pay style" option) — this would layer on top of the PIN/session system just built, using a web standard (WebAuthn) that works in a browser or PWA, not just a native app; not started yet
+- Deducting wallet credit for a purchase, redeeming the weekly gelato perk, and confirming a membership renewal payment at the till — the rest of the step-6 till tool, once step 5 (membership) exists to redeem against
+- The actual membership subscribe/pay flow — step 5; nothing yet lets a customer become a $11.99/month member
+- The automatic renewal reminder job — step 7, and it depends on the WhatsApp template mentioned above being approved
+- Face ID / fingerprint login (raised as a future "WeChat Pay style" option) — this would layer on top of the PIN/session system already built, using a web standard (WebAuthn) that works in a browser or PWA, not just a native app; not started yet

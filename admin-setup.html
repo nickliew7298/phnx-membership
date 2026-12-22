@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PHNX Admin Setup</title>
+<style>
+  :root { --beige: #E1D5C2; --ink: #2b2420; --muted: #8a7f73; --error: #b3432b; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(160deg, #ffffff 0%, var(--beige) 140%);
+    color: var(--ink); padding: 24px;
+  }
+  .card { width: 100%; max-width: 380px; background: #fff; border-radius: 16px; padding: 32px 28px; box-shadow: 0 10px 30px rgba(43, 36, 32, 0.08); }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.sub { margin: 0 0 24px; color: var(--muted); font-size: 14px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input { width: 100%; padding: 12px 14px; border: 1px solid #e4ddd3; border-radius: 10px; font-size: 16px; margin-bottom: 14px; outline: none; }
+  input:focus { border-color: var(--beige); }
+  button { width: 100%; padding: 13px 14px; border: none; border-radius: 10px; background: var(--ink); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  .msg { font-size: 13px; margin-top: 12px; min-height: 18px; }
+  .msg.error { color: var(--error); }
+  .msg.ok { color: #2f6b3a; }
+  .hidden { display: none; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>PHNX Admin Setup</h1>
+    <p class="sub" id="subtitle">One-time setup for the single admin account. This page only works once.</p>
+
+    <div id="step-form">
+      <label for="secret">Setup code</label>
+      <input id="secret" type="password" placeholder="From Vercel's ADMIN_BOOTSTRAP_SECRET" />
+
+      <label for="username">Admin username</label>
+      <input id="username" type="text" placeholder="nick" />
+
+      <label for="pin">Choose a 4–6 digit PIN</label>
+      <input id="pin" type="password" inputmode="numeric" maxlength="6" placeholder="••••" />
+
+      <button id="btn-create">Create admin account</button>
+      <div class="msg" id="msg"></div>
+    </div>
+
+    <div id="step-done" class="hidden">
+      <p>Admin account created. You can now sign in at <code>/staff.html</code>. This setup page will refuse any further attempts.</p>
+    </div>
+  </div>
+
+<script>
+  const el = (id) => document.getElementById(id);
+
+  async function create() {
+    const secret = el('secret').value.trim();
+    const username = el('username').value.trim();
+    const pin = el('pin').value.trim();
+    const msg = el('msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+    const btn = el('btn-create');
+    btn.disabled = true;
+    btn.textContent = 'Creating…';
+
+    try {
+      const res = await fetch('/api/staff/bootstrap-admin', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ secret, username, pin }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      el('step-form').classList.add('hidden');
+      el('step-done').classList.remove('hidden');
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'msg error';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Create admin account';
+    }
+  }
+
+  el('btn-create').addEventListener('click', create);
+</script>
+</body>
+</html>

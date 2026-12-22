@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PHNX Staff</title>
+<style>
+  :root { --beige: #E1D5C2; --ink: #2b2420; --muted: #8a7f73; --error: #b3432b; --ok: #2f6b3a; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    background: linear-gradient(160deg, #ffffff 0%, var(--beige) 140%);
+    color: var(--ink); padding: 24px; display: flex; justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 480px; }
+  .card { width: 100%; background: #fff; border-radius: 16px; padding: 28px 26px; box-shadow: 0 10px 30px rgba(43, 36, 32, 0.08); margin-bottom: 18px; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  h2 { font-size: 15px; margin: 0 0 14px; }
+  p.sub { margin: 0 0 20px; color: var(--muted); font-size: 14px; }
+  label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+  input, select { width: 100%; padding: 11px 13px; border: 1px solid #e4ddd3; border-radius: 10px; font-size: 15px; margin-bottom: 12px; outline: none; background: #fff; }
+  input:focus, select:focus { border-color: var(--beige); }
+  button { padding: 11px 16px; border: none; border-radius: 10px; background: var(--ink); color: #fff; font-size: 14px; font-weight: 600; cursor: pointer; }
+  button.secondary { background: transparent; color: var(--ink); border: 1px solid #e4ddd3; }
+  button.small { padding: 7px 12px; font-size: 13px; }
+  button:disabled { opacity: 0.5; cursor: default; }
+  button.full { width: 100%; }
+  .msg { font-size: 13px; margin-top: 10px; min-height: 18px; }
+  .msg.error { color: var(--error); }
+  .msg.ok { color: var(--ok); }
+  .hidden { display: none; }
+  .row { display: flex; justify-content: space-between; padding: 7px 0; border-bottom: 1px solid #f0ece5; font-size: 14px; }
+  .row span:first-child { color: var(--muted); }
+  .topbar { display: flex; justify-content: space-between; align-items: center; margin-bottom: 18px; }
+  .topbar .who { font-size: 13px; color: var(--muted); }
+  .txn { font-size: 13px; padding: 6px 0; border-bottom: 1px solid #f5f1ea; display: flex; justify-content: space-between; gap: 10px; }
+  .txn .amt.credit { color: var(--ok); }
+  .staffrow { display: flex; justify-content: space-between; align-items: center; padding: 8px 0; border-bottom: 1px solid #f0ece5; font-size: 13px; }
+  .staffrow .meta { color: var(--muted); }
+  .pill { display: inline-block; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: #f0ece5; color: var(--muted); margin-left: 6px; }
+  .pill.inactive { background: #fbe6e1; color: var(--error); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="card" id="card-login">
+    <h1>PHNX Staff</h1>
+    <p class="sub">Sign in to look up customers and process top-ups.</p>
+    <label for="login-username">Username</label>
+    <input id="login-username" type="text" />
+    <label for="login-pin">PIN</label>
+    <input id="login-pin" type="password" inputmode="numeric" maxlength="6" />
+    <button class="full" id="btn-login">Log in</button>
+    <div class="msg" id="login-msg"></div>
+  </div>
+
+  <div id="dashboard" class="hidden">
+    <div class="card">
+      <div class="topbar">
+        <div class="who" id="who"></div>
+        <button class="secondary small" id="btn-logout">Log out</button>
+      </div>
+
+      <h2>Look up a customer</h2>
+      <label for="lookup-phone">Phone number</label>
+      <input id="lookup-phone" type="tel" placeholder="+6738888888" />
+      <button id="btn-lookup">Look up</button>
+      <div class="msg" id="lookup-msg"></div>
+    </div>
+
+    <div class="card hidden" id="card-customer">
+      <h2>Customer</h2>
+      <div id="customer-view"></div>
+
+      <div style="margin-top:18px;">
+        <label for="topup-amount">Top up amount ($)</label>
+        <input id="topup-amount" type="number" min="0" step="0.01" placeholder="20.00" />
+        <div id="admin-branch-field" class="hidden">
+          <label for="topup-branch">Branch</label>
+          <select id="topup-branch"></select>
+        </div>
+        <div class="msg" id="bonus-preview"></div>
+        <button class="full" id="btn-topup">Top up wallet</button>
+        <div class="msg" id="topup-msg"></div>
+      </div>
+
+      <div style="margin-top:18px;">
+        <h2 style="font-size:14px;">Recent transactions</h2>
+        <div id="txn-list"></div>
+      </div>
+    </div>
+
+    <div class="card hidden" id="card-admin">
+      <h2>Staff accounts (admin)</h2>
+      <div id="staff-list"></div>
+
+      <div style="margin-top:18px;">
+        <label for="new-username">New staff username</label>
+        <input id="new-username" type="text" />
+        <label for="new-name">Name</label>
+        <input id="new-name" type="text" />
+        <label for="new-pin">PIN (4–6 digits)</label>
+        <input id="new-pin" type="password" inputmode="numeric" maxlength="6" />
+        <label for="new-branch">Branch</label>
+        <select id="new-branch"></select>
+        <button class="full" id="btn-add-staff">Add staff account</button>
+        <div class="msg" id="add-staff-msg"></div>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+  const el = (id) => document.getElementById(id);
+  const BRANCHES = [
+    { id: 'phnx-grill', label: 'PHNX Grill' },
+    { id: 'phoenix-star', label: 'Phoenix Star' },
+    { id: 'gelatiamo', label: 'Gelatiamo' },
+  ];
+  // Mirrors lib/bonusTiers.js — preview only; the server always recomputes
+  // the real value, this just avoids a round trip while typing.
+  const TIERS = [
+    { min: 100, percent: 15 },
+    { min: 50, percent: 10 },
+    { min: 20, percent: 5 },
+    { min: 0, percent: 0 },
+  ];
+  function previewBonus(amount) {
+    const tier = TIERS.find((t) => amount >= t.min) || { percent: 0 };
+    return { percent: tier.percent, bonusAmount: Math.round(amount * tier.percent) / 100 };
+  }
+
+  let me = null; // { username, role, branch, name }
+  let currentPhone = '';
+
+  function fillBranchSelect(selectEl) {
+    selectEl.innerHTML = BRANCHES.map((b) => `<option value="${b.id}">${b.label}</option>`).join('');
+  }
+  fillBranchSelect(el('topup-branch'));
+  fillBranchSelect(el('new-branch'));
+
+  function renderCustomer(account) {
+    el('customer-view').innerHTML = `
+      <div class="row"><span>Phone</span><span>${account.phone}</span></div>
+      <div class="row"><span>Wallet balance</span><span>$${account.walletBalance.toFixed(2)}</span></div>
+      <div class="row"><span>Membership</span><span>${account.membership.status}</span></div>
+    `;
+  }
+
+  function renderTransactions(transactions) {
+    if (!transactions.length) {
+      el('txn-list').innerHTML = '<p class="sub">No transactions yet.</p>';
+      return;
+    }
+    el('txn-list').innerHTML = transactions.map((t) => {
+      const credit = t.amount >= 0;
+      const sign = credit ? '+' : '';
+      return `<div class="txn"><span>${new Date(t.createdAt).toLocaleString()} · ${t.type}</span><span class="amt ${credit ? 'credit' : ''}">${sign}$${t.amount.toFixed(2)}</span></div>`;
+    }).join('');
+  }
+
+  async function doLookup() {
+    const phone = el('lookup-phone').value.trim();
+    const msg = el('lookup-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+
+    try {
+      const res = await fetch('/api/wallet/lookup?phone=' + encodeURIComponent(phone));
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      currentPhone = phone;
+      renderCustomer(data.account);
+      renderTransactions(data.transactions);
+      el('card-customer').classList.remove('hidden');
+      el('topup-amount').value = '';
+      el('bonus-preview').textContent = '';
+      el('topup-msg').textContent = '';
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'msg error';
+      el('card-customer').classList.add('hidden');
+    }
+  }
+
+  el('topup-amount').addEventListener('input', () => {
+    const amount = Number(el('topup-amount').value);
+    const preview = el('bonus-preview');
+    if (!Number.isFinite(amount) || amount <= 0) { preview.textContent = ''; return; }
+    const { percent, bonusAmount } = previewBonus(amount);
+    preview.className = 'msg';
+    preview.textContent = percent > 0
+      ? `+${percent}% bonus = $${bonusAmount.toFixed(2)} extra (total credited: $${(amount + bonusAmount).toFixed(2)})`
+      : 'No bonus tier at this amount.';
+  });
+
+  async function doTopup() {
+    const amount = Number(el('topup-amount').value);
+    const msg = el('topup-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+
+    const body = { phone: currentPhone, amount };
+    if (!me.branch) body.branch = el('topup-branch').value;
+
+    const btn = el('btn-topup');
+    btn.disabled = true;
+    btn.textContent = 'Processing…';
+
+    try {
+      const res = await fetch('/api/wallet/topup', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      renderCustomer(data.account);
+      msg.textContent = `Done — credited $${amount.toFixed(2)} + $${data.bonusAmount.toFixed(2)} bonus.`;
+      msg.className = 'msg ok';
+      el('topup-amount').value = '';
+      el('bonus-preview').textContent = '';
+
+      const lookupRes = await fetch('/api/wallet/lookup?phone=' + encodeURIComponent(currentPhone));
+      const lookupData = await lookupRes.json();
+      if (lookupRes.ok) renderTransactions(lookupData.transactions);
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'msg error';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Top up wallet';
+    }
+  }
+
+  async function loadStaffList() {
+    const res = await fetch('/api/staff/list-staff');
+    const data = await res.json();
+    if (!res.ok) return;
+
+    el('staff-list').innerHTML = data.staff.map((s) => {
+      const pill = s.role === 'admin'
+        ? '<span class="pill">admin</span>'
+        : (s.active === false ? '<span class="pill inactive">inactive</span>' : '<span class="pill">active</span>');
+      const toggleBtn = s.role === 'admin' ? '' :
+        `<button class="secondary small" data-username="${s.username}" data-active="${s.active !== false}">${s.active === false ? 'Reactivate' : 'Deactivate'}</button>`;
+      return `<div class="staffrow">
+        <span>${s.name || s.username} <span class="meta">(${s.username}${s.branch ? ', ' + s.branch : ''})</span>${pill}</span>
+        ${toggleBtn}
+      </div>`;
+    }).join('');
+
+    el('staff-list').querySelectorAll('button[data-username]').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const username = btn.getAttribute('data-username');
+        const currentlyActive = btn.getAttribute('data-active') === 'true';
+        btn.disabled = true;
+        try {
+          await fetch('/api/staff/set-staff-active', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ username, active: !currentlyActive }),
+          });
+          await loadStaffList();
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    });
+  }
+
+  async function addStaff() {
+    const username = el('new-username').value.trim();
+    const name = el('new-name').value.trim();
+    const pin = el('new-pin').value.trim();
+    const branch = el('new-branch').value;
+    const msg = el('add-staff-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+
+    try {
+      const res = await fetch('/api/staff/create-staff', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, name, pin, branch }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+
+      msg.textContent = 'Staff account created.';
+      msg.className = 'msg ok';
+      el('new-username').value = '';
+      el('new-name').value = '';
+      el('new-pin').value = '';
+      await loadStaffList();
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'msg error';
+    }
+  }
+
+  function enterDashboard(account) {
+    me = account;
+    el('card-login').classList.add('hidden');
+    el('dashboard').classList.remove('hidden');
+    el('who').textContent = `${account.name || account.username} · ${account.role}${account.branch ? ' · ' + account.branch : ''}`;
+    if (!account.branch) el('admin-branch-field').classList.remove('hidden');
+    if (account.role === 'admin') {
+      el('card-admin').classList.remove('hidden');
+      loadStaffList();
+    }
+  }
+
+  async function doLogin() {
+    const username = el('login-username').value.trim();
+    const pin = el('login-pin').value.trim();
+    const msg = el('login-msg');
+    msg.textContent = '';
+    msg.className = 'msg';
+    const btn = el('btn-login');
+    btn.disabled = true;
+    btn.textContent = 'Logging in…';
+
+    try {
+      const res = await fetch('/api/staff/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username, pin }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Something went wrong');
+      enterDashboard(data.account);
+    } catch (err) {
+      msg.textContent = err.message;
+      msg.className = 'msg error';
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Log in';
+    }
+  }
+
+  async function doLogout() {
+    await fetch('/api/staff/logout', { method: 'POST' });
+    me = null;
+    el('dashboard').classList.add('hidden');
+    el('card-customer').classList.add('hidden');
+    el('card-admin').classList.add('hidden');
+    el('login-username').value = '';
+    el('login-pin').value = '';
+    el('card-login').classList.remove('hidden');
+  }
+
+  async function checkSession() {
+    try {
+      const res = await fetch('/api/staff/check-session');
+      if (!res.ok) throw new Error();
+      const data = await res.json();
+      enterDashboard(data.account);
+    } catch {
+      // not signed in — login card is already showing by default
+    }
+  }
+
+  el('btn-login').addEventListener('click', doLogin);
+  el('btn-logout').addEventListener('click', doLogout);
+  el('btn-lookup').addEventListener('click', doLookup);
+  el('btn-topup').addEventListener('click', doTopup);
+  el('btn-add-staff').addEventListener('click', addStaff);
+  el('login-pin').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLogin(); });
+  el('lookup-phone').addEventListener('keydown', (e) => { if (e.key === 'Enter') doLookup(); });
+
+  checkSession();
+</script>
+</body>
+</html>

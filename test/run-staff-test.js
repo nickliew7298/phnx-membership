@@ -1,0 +1,233 @@
+// test/run-staff-test.js
+// Exercises the staff/admin + wallet system end to end: admin bootstrap,
+// staff creation, staff login + lockout, deactivate/reactivate, customer
+// lookup, and a tiered-bonus top-up. Run with:
+//   ADMIN_BOOTSTRAP_SECRET=test-secret node test/run-staff-test.js
+
+process.env.ADMIN_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET || "test-secret";
+
+const bootstrapAdmin = require("../api/staff/bootstrap-admin");
+const staffLogin = require("../api/staff/login");
+const staffCheckSession = require("../api/staff/check-session");
+const staffLogout = require("../api/staff/logout");
+const createStaff = require("../api/staff/create-staff");
+const listStaff = require("../api/staff/list-staff");
+const setStaffActive = require("../api/staff/set-staff-active");
+const walletLookup = require("../api/wallet/lookup");
+const walletTopup = require("../api/wallet/topup");
+const sendOtp = require("../api/send-otp");
+const verifyOtp = require("../api/verify-otp");
+
+function makeClient() {
+  // A real browser keeps every distinct cookie name side by side and sends
+  // them all back together — this mirrors that, unlike a single-slot jar
+  // which would let a customer-session cookie clobber a staff-session one
+  // (or vice versa) on the same "browser".
+  const cookies = {};
+
+  function cookieHeader() {
+    const pairs = Object.entries(cookies);
+    return pairs.length ? pairs.map(([k, v]) => `${k}=${v}`).join("; ") : undefined;
+  }
+
+  function mockReqRes(body, { method = "POST", query = "" } = {}) {
+    const req = { method, body, headers: { cookie: cookieHeader() }, url: `/x${query}` };
+    const res = {
+      statusCode: 200,
+      _json: null,
+      status(code) { this.statusCode = code; return this; },
+      json(payload) { this._json = payload; return this; },
+      setHeader(name, value) {
+        if (name === "Set-Cookie") {
+          const firstPair = value.split(";")[0];
+          const [cName, cValue] = firstPair.split("=");
+          if (cValue === "") delete cookies[cName];
+          else cookies[cName] = cValue;
+        }
+      },
+      end() { return this; },
+    };
+    return { req, res };
+  }
+
+  return { mockReqRes, hasCookie: (name) => (name ? name in cookies : Object.keys(cookies).length > 0) };
+}
+
+let lastSentText = null;
+const originalLog = console.log;
+console.log = (...args) => {
+  const line = args.join(" ");
+  if (line.startsWith("[whatsapp:mock]")) lastSentText = line;
+  originalLog(...args);
+};
+function extractCode() {
+  const match = lastSentText && lastSentText.match(/code is (\d{6})/);
+  if (!match) throw new Error("Could not find the OTP in the mock WhatsApp output");
+  return match[1];
+}
+
+async function main() {
+  const admin = makeClient();
+
+  console.log("\n--- 1. bootstrap-admin with wrong secret fails ---");
+  {
+    const { req, res } = admin.mockReqRes({ secret: "nope", username: "nick", pin: "1111" });
+    await bootstrapAdmin(req, res);
+    if (res.statusCode !== 403) throw new Error("Expected wrong secret to be rejected");
+  }
+
+  console.log("\n--- 2. bootstrap-admin with correct secret succeeds ---");
+  {
+    const { req, res } = admin.mockReqRes({ secret: "test-secret", username: "nick", pin: "1111" });
+    await bootstrapAdmin(req, res);
+    console.log("Response:", res.statusCode, res._json);
+    if (res.statusCode !== 200 || res._json.account.role !== "admin") {
+      throw new Error("Expected admin account to be created");
+    }
+  }
+
+  console.log("\n--- 3. bootstrap-admin a second time is refused (already set up) ---");
+  {
+    const { req, res } = admin.mockReqRes({ secret: "test-secret", username: "someoneelse", pin: "2222" });
+    await bootstrapAdmin(req, res);
+    if (res.statusCode !== 409) throw new Error("Expected a second bootstrap to be refused");
+  }
+
+  console.log("\n--- 4. admin logs in ---");
+  {
+    const { req, res } = admin.mockReqRes({ username: "nick", pin: "1111" });
+    await staffLogin(req, res);
+    if (res.statusCode !== 200 || !admin.hasCookie()) throw new Error("Expected admin login to succeed and set a session");
+  }
+
+  console.log("\n--- 5. admin creates a branch-scoped staff account ---");
+  {
+    const { req, res } = admin.mockReqRes({ username: "amy", name: "Amy", pin: "4321", branch: "phoenix-star" });
+    await createStaff(req, res);
+    console.log("Response:", res.statusCode, res._json);
+    if (res.statusCode !== 200 || res._json.account.branch !== "phoenix-star") {
+      throw new Error("Expected staff account scoped to phoenix-star");
+    }
+  }
+
+  console.log("\n--- 6. list-staff shows both accounts ---");
+  {
+    const { req, res } = admin.mockReqRes(undefined, { method: "GET" });
+    await listStaff(req, res);
+    console.log("Response:", res.statusCode, res._json);
+    if (res.statusCode !== 200 || res._json.staff.length !== 2) {
+      throw new Error("Expected 2 staff accounts (admin + amy)");
+    }
+  }
+
+  const amy = makeClient();
+
+  console.log("\n--- 7. amy logs in with the wrong PIN, then the right one ---");
+  {
+    const { req, res } = amy.mockReqRes({ username: "amy", pin: "0000" });
+    await staffLogin(req, res);
+    if (res.statusCode !== 400) throw new Error("Expected wrong PIN to be rejected");
+  }
+  {
+    const { req, res } = amy.mockReqRes({ username: "amy", pin: "4321" });
+    await staffLogin(req, res);
+    if (res.statusCode !== 200 || !amy.hasCookie()) throw new Error("Expected amy's login to succeed");
+  }
+
+  console.log("\n--- 8. amy cannot create staff (not admin) ---");
+  {
+    const { req, res } = amy.mockReqRes({ username: "bob", pin: "5555", branch: "gelatiamo" });
+    await createStaff(req, res);
+    if (res.statusCode !== 403) throw new Error("Expected a non-admin to be refused staff creation");
+  }
+
+  console.log("\n--- 9. create a customer account (phone) to look up ---");
+  const phone = "+6735550000";
+  {
+    const { req, res } = amy.mockReqRes({ phone }); // reuses amy's "client" purely to run through sendOtp/verifyOtp — unrelated to her staff session
+    await sendOtp(req, res);
+  }
+  const code = extractCode();
+  {
+    const { req, res } = amy.mockReqRes({ phone, code });
+    await verifyOtp(req, res);
+    if (res.statusCode !== 200) throw new Error("Expected customer account to be created");
+  }
+
+  console.log("\n--- 10. amy looks up the customer at the till ---");
+  {
+    const { req, res } = amy.mockReqRes(undefined, { method: "GET", query: `?phone=${encodeURIComponent(phone)}` });
+    await walletLookup(req, res);
+    console.log("Response:", res.statusCode, res._json);
+    if (res.statusCode !== 200 || res._json.account.walletBalance !== 0) {
+      throw new Error("Expected a fresh $0 balance on lookup");
+    }
+  }
+
+  console.log("\n--- 11. amy tops up $50 (expect +10% tier bonus, tagged phoenix-star) ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone, amount: 50 });
+    await walletTopup(req, res);
+    console.log("Response:", res.statusCode, res._json);
+    if (res.statusCode !== 200) throw new Error("Expected top-up to succeed");
+    if (res._json.bonusPercent !== 10 || res._json.bonusAmount !== 5) {
+      throw new Error("Expected a 10% / $5 bonus at the $50 tier");
+    }
+    if (res._json.account.walletBalance !== 55) {
+      throw new Error(`Expected balance 55, got ${res._json.account.walletBalance}`);
+    }
+    if (res._json.transactions[0].location !== "phoenix-star" || res._json.transactions[0].staffId !== "amy") {
+      throw new Error("Expected the transaction to be tagged with amy's branch and username");
+    }
+  }
+
+  console.log("\n--- 12. top-up for an unknown phone number is refused ---");
+  {
+    const { req, res } = amy.mockReqRes({ phone: "+6739999999", amount: 20 });
+    await walletTopup(req, res);
+    if (res.statusCode !== 404) throw new Error("Expected top-up for an unknown customer to be refused");
+  }
+
+  console.log("\n--- 13. admin deactivates amy; her session and future logins stop working ---");
+  {
+    const { req, res } = admin.mockReqRes({ username: "amy", active: false });
+    await setStaffActive(req, res);
+    if (res.statusCode !== 200) throw new Error("Expected deactivation to succeed");
+  }
+  {
+    const { req, res } = amy.mockReqRes(undefined, { method: "GET" });
+    await staffCheckSession(req, res);
+    if (res.statusCode !== 401) throw new Error("Expected amy's existing session to stop working once deactivated");
+  }
+  {
+    const { req, res } = amy.mockReqRes({ username: "amy", pin: "4321" });
+    await staffLogin(req, res);
+    if (res.statusCode !== 403) throw new Error("Expected amy's login to be refused while deactivated");
+  }
+
+  console.log("\n--- 14. admin reactivates amy; she can log in again ---");
+  {
+    const { req, res } = admin.mockReqRes({ username: "amy", active: true });
+    await setStaffActive(req, res);
+    if (res.statusCode !== 200) throw new Error("Expected reactivation to succeed");
+  }
+  {
+    const { req, res } = amy.mockReqRes({ username: "amy", pin: "4321" });
+    await staffLogin(req, res);
+    if (res.statusCode !== 200) throw new Error("Expected amy's login to succeed again after reactivation");
+  }
+
+  console.log("\n--- 15. admin logs out ---");
+  {
+    const { req, res } = admin.mockReqRes(undefined, { method: "POST" });
+    await staffLogout(req, res);
+    if (res.statusCode !== 200) throw new Error("Expected admin logout to succeed");
+  }
+
+  console.log("\n✅ All staff/wallet checks passed.");
+}
+
+main().catch((err) => {
+  console.error("❌ Test failed:", err);
+  process.exitCode = 1;
+});
