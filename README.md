@@ -19,13 +19,12 @@ Customer login has two paths — a WhatsApp code (first time, or if a PIN is for
 **Staff / admin (the till side)**
 - `admin-setup.html` — one-time page to create THE admin account (you); works once, then refuses forever
 - `staff.html` — everyday staff/admin login + dashboard: look up a customer, top up their wallet, and (admin only) add/deactivate staff accounts
-- `api/staff/bootstrap-admin.js` — powers the one-time admin-setup page
-- `api/staff/login.js`, `check-session.js`, `logout.js` — staff/admin sign-in, same "stay logged in" pattern as customers but a separate cookie, separate 14-day session
-- `api/staff/create-staff.js`, `list-staff.js`, `set-staff-active.js` — admin-only: add a staff account scoped to one branch, list everyone, deactivate/reactivate (this is "remove" — it's reversible and keeps history, rather than deleting the account)
-- `api/wallet/lookup.js` — any signed-in staff/admin: look up a customer's balance, membership status, recent transactions
-- `api/wallet/topup.js` — any signed-in staff/admin: credit a customer's wallet with a tiered bonus (see below), tagged with the branch and which staff member did it
+- `api/staff/[action].js` — one function handling every `/api/staff/...` URL (login, logout, check-session, bootstrap-admin, create-staff, list-staff, set-staff-active); the actual logic for each lives in `lib/staffHandlers/`
+- `api/wallet/[action].js` — same idea for `/api/wallet/lookup` and `/api/wallet/topup`; logic lives in `lib/walletHandlers/`
 
-- `lib/` — shared helpers (storage, WhatsApp sending, PIN hashing, sessions/cookies, bonus tiers, branches)
+> **Why one file per group instead of one per action:** Vercel's free Hobby plan caps a deployment at 12 serverless functions total. Each file under `api/` counts as one, so spelling out every staff/wallet action as its own file would have pushed well past that. The `[action].js` files route by the URL's last segment instead (Vercel's standard dynamic-route pattern), so all the same URLs the pages already call still work, just without using up a function slot each. Worth keeping in mind for future additions: put new logic in `lib/`, and add it to the existing `[action].js` dispatcher rather than a new file directly under `api/`.
+
+- `lib/` — shared helpers (storage, WhatsApp sending, PIN hashing, sessions/cookies, bonus tiers, branches, and the staff/wallet handler logic itself under `lib/staffHandlers/` and `lib/walletHandlers/`)
 - `test/` — only used for testing before deployment; not needed once this is live on Vercel
 
 ## Getting this live (same pattern as the PHNX Grill ordering site)

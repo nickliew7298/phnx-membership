@@ -1,20 +1,16 @@
 // test/run-staff-test.js
-// Exercises the staff/admin + wallet system end to end: admin bootstrap,
-// staff creation, staff login + lockout, deactivate/reactivate, customer
-// lookup, and a tiered-bonus top-up. Run with:
+// Exercises the staff/admin + wallet system end to end, going through the
+// SAME [action].js multiplexers Vercel uses in production (not the moved
+// lib/staffHandlers files directly), so a routing mistake there would be
+// caught here too: admin bootstrap, staff creation, staff login +
+// lockout, deactivate/reactivate, customer lookup, and a tiered-bonus
+// top-up. Run with:
 //   ADMIN_BOOTSTRAP_SECRET=test-secret node test/run-staff-test.js
 
 process.env.ADMIN_BOOTSTRAP_SECRET = process.env.ADMIN_BOOTSTRAP_SECRET || "test-secret";
 
-const bootstrapAdmin = require("../api/staff/bootstrap-admin");
-const staffLogin = require("../api/staff/login");
-const staffCheckSession = require("../api/staff/check-session");
-const staffLogout = require("../api/staff/logout");
-const createStaff = require("../api/staff/create-staff");
-const listStaff = require("../api/staff/list-staff");
-const setStaffActive = require("../api/staff/set-staff-active");
-const walletLookup = require("../api/wallet/lookup");
-const walletTopup = require("../api/wallet/topup");
+const staffAction = require("../api/staff/[action].js");
+const walletAction = require("../api/wallet/[action].js");
 const sendOtp = require("../api/send-otp");
 const verifyOtp = require("../api/verify-otp");
 
@@ -30,8 +26,12 @@ function makeClient() {
     return pairs.length ? pairs.map(([k, v]) => `${k}=${v}`).join("; ") : undefined;
   }
 
-  function mockReqRes(body, { method = "POST", query = "" } = {}) {
-    const req = { method, body, headers: { cookie: cookieHeader() }, url: `/x${query}` };
+  function mockReqRes(body, { method = "POST", query = {} } = {}) {
+    // lookup.js reads the phone number off req.url's query string (same as
+    // Vercel's real request object), not off req.query directly — build
+    // both so either style of handler works.
+    const qs = new URLSearchParams(query).toString();
+    const req = { method, body, headers: { cookie: cookieHeader() }, query: { ...query }, url: qs ? `/x?${qs}` : "/x" };
     const res = {
       statusCode: 200,
       _json: null,
@@ -52,6 +52,30 @@ function makeClient() {
 
   return { mockReqRes, hasCookie: (name) => (name ? name in cookies : Object.keys(cookies).length > 0) };
 }
+
+// Thin helpers so each call below reads like the old direct-handler calls,
+// but actually goes through the production [action].js dispatcher.
+function staff(action) {
+  return (req, res) => {
+    req.query.action = action;
+    return staffAction(req, res);
+  };
+}
+function wallet(action) {
+  return (req, res) => {
+    req.query.action = action;
+    return walletAction(req, res);
+  };
+}
+const bootstrapAdmin = staff("bootstrap-admin");
+const staffLogin = staff("login");
+const staffCheckSession = staff("check-session");
+const staffLogout = staff("logout");
+const createStaff = staff("create-staff");
+const listStaff = staff("list-staff");
+const setStaffActive = staff("set-staff-active");
+const walletLookup = wallet("lookup");
+const walletTopup = wallet("topup");
 
 let lastSentText = null;
 const originalLog = console.log;
@@ -144,7 +168,7 @@ async function main() {
   console.log("\n--- 9. create a customer account (phone) to look up ---");
   const phone = "+6735550000";
   {
-    const { req, res } = amy.mockReqRes({ phone }); // reuses amy's "client" purely to run through sendOtp/verifyOtp — unrelated to her staff session
+    const { req, res } = amy.mockReqRes({ phone }); // unrelated to amy's staff session — just reusing the client plumbing
     await sendOtp(req, res);
   }
   const code = extractCode();
@@ -156,7 +180,7 @@ async function main() {
 
   console.log("\n--- 10. amy looks up the customer at the till ---");
   {
-    const { req, res } = amy.mockReqRes(undefined, { method: "GET", query: `?phone=${encodeURIComponent(phone)}` });
+    const { req, res } = amy.mockReqRes(undefined, { method: "GET", query: { phone } });
     await walletLookup(req, res);
     console.log("Response:", res.statusCode, res._json);
     if (res.statusCode !== 200 || res._json.account.walletBalance !== 0) {
@@ -222,6 +246,13 @@ async function main() {
     const { req, res } = admin.mockReqRes(undefined, { method: "POST" });
     await staffLogout(req, res);
     if (res.statusCode !== 200) throw new Error("Expected admin logout to succeed");
+  }
+
+  console.log("\n--- 16. unknown action is a clean 404, not a crash ---");
+  {
+    const { req, res } = admin.mockReqRes(undefined, { method: "GET", query: { action: "not-a-real-action" } });
+    await staffAction(req, res);
+    if (res.statusCode !== 404) throw new Error("Expected an unknown staff action to 404 cleanly");
   }
 
   console.log("\n✅ All staff/wallet checks passed.");

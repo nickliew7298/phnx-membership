@@ -4,6 +4,10 @@
 // Playwright-tested before anything is deployed. Run with:
 //   node test/dev-server.js
 // then open http://localhost:3000 (customer) or /staff.html / /admin-setup.html
+//
+// /api/staff/<action> and /api/wallet/<action> are handled the same way
+// Vercel's own [action].js dynamic routing does in production: the last
+// path segment becomes req.query.action.
 
 const http = require("http");
 const fs = require("fs");
@@ -17,16 +21,8 @@ const setPin = require("../api/set-pin");
 const checkSession = require("../api/check-session");
 const logout = require("../api/logout");
 
-const bootstrapAdmin = require("../api/staff/bootstrap-admin");
-const staffLogin = require("../api/staff/login");
-const staffCheckSession = require("../api/staff/check-session");
-const staffLogout = require("../api/staff/logout");
-const createStaff = require("../api/staff/create-staff");
-const listStaff = require("../api/staff/list-staff");
-const setStaffActive = require("../api/staff/set-staff-active");
-
-const walletLookup = require("../api/wallet/lookup");
-const walletTopup = require("../api/wallet/topup");
+const staffAction = require("../api/staff/[action].js");
+const walletAction = require("../api/wallet/[action].js");
 
 const PORT = 3000;
 
@@ -59,9 +55,6 @@ function readBody(req) {
 
 const getRoutes = {
   "/api/check-session": checkSession,
-  "/api/staff/check-session": staffCheckSession,
-  "/api/staff/list-staff": listStaff,
-  "/api/wallet/lookup": walletLookup,
 };
 
 const postRoutes = {
@@ -71,12 +64,6 @@ const postRoutes = {
   "/api/login-pin": loginPin,
   "/api/set-pin": setPin,
   "/api/logout": logout,
-  "/api/staff/bootstrap-admin": bootstrapAdmin,
-  "/api/staff/login": staffLogin,
-  "/api/staff/logout": staffLogout,
-  "/api/staff/create-staff": createStaff,
-  "/api/staff/set-staff-active": setStaffActive,
-  "/api/wallet/topup": walletTopup,
 };
 
 const pages = {
@@ -90,6 +77,25 @@ const server = http.createServer(async (req, res) => {
   wrapRes(res);
 
   const urlPath = req.url.split("?")[0];
+
+  // Dynamic [action] routing, same split Vercel does in production.
+  const staffMatch = urlPath.match(/^\/api\/staff\/([^/]+)$/);
+  const walletMatch = urlPath.match(/^\/api\/wallet\/([^/]+)$/);
+
+  if (staffMatch) {
+    req.query = { action: staffMatch[1] };
+    if (req.method === "POST") req.body = await readBody(req);
+    return staffAction(req, res);
+  }
+  if (walletMatch) {
+    req.query = { action: walletMatch[1] };
+    if (req.method === "GET") {
+      const full = new URL(req.url, "http://localhost");
+      full.searchParams.forEach((v, k) => { req.query[k] = v; });
+    }
+    if (req.method === "POST") req.body = await readBody(req);
+    return walletAction(req, res);
+  }
 
   if (req.method === "GET" && getRoutes[urlPath]) {
     return getRoutes[urlPath](req, res);
